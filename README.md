@@ -6,7 +6,8 @@ React Native / Expo SDK 58 GUI 앱 제작기와 Node.js 웹 게시 서버.
 
 Node.js 24 권장. 프로젝트 폴더에서 npm install 후 npx expo start --go --clear.
 웹 편집기는 npm run web. 별도 터미널에서 npm run server:setup 후 npm run server.
-기본 서버 주소는 http://localhost:8787, 관리 토큰은 server/config.local.json에 있습니다.
+루트 .env에서 APP_DOMAIN, OPENAI_API_KEY, OPENAI_MODEL을 설정합니다. .env가 없으면 .env.example을 복사합니다.
+기본 서버 주소는 http://localhost:8787, 접속 토큰은 server/config.local.json에 있습니다. 도메인은 Expo 시작/빌드 시 적용되며 사용자에게 주소 입력을 요구하지 않습니다.
 휴대폰 연결 및 외부 배포 준비 사항은 server/README.md를 참고하세요.
 
 ## 구현
@@ -23,6 +24,10 @@ Node.js 24 권장. 프로젝트 폴더에서 npm install 후 npx expo start --go
 - 최신 게시 주소 QR, 주소 공유, 도메인 변경 시 QR 재생성.
 - AI 크레딧 충전/차감/사용 내역/미사용 전액 환불, 토스 테스트 결제 연동.
 - EC2용 Docker Compose와 HTTPS 프록시 설정. 실제 서버 생성/도메인 구매는 하지 않음.
+- 홈 하단 저장 / 대시보드 탭. 운영 상태, 누적 접속, 오늘/30일 방문자, 앱 전송량, 7일 접속 추이.
+- 도메인/a/SHA-256해시 주소. 기존 UUID 링크 호환 유지.
+
+방문자는 익명 브라우저 쿠키 기준이며 사람 수·실시간 동접자가 아닙니다. 한국 시간으로 일별 집계하고 최근 30일 식별자만 보존합니다. 전송량은 앱 JSON 응답이며 이미지/CDN/HTML 등 전체 트래픽과 다릅니다. 기존 기록의 방문자 통계는 새 집계 시작 이후부터 표시합니다.
 
 EC2 연결은 deploy/README.md, AI는 server/AI.md, 결제 설정·제약은 server/BILLING.md를 참고하세요.
 공개 상용 운영, 스토어 인앱결제와 회원가입은 완료 상태가 아닙니다. 현재 단일 프로세스와 사용자별 토큰으로 동작합니다.

@@ -8,6 +8,8 @@ import { openAIGenerator, generationGate } from './ai.mjs';
 import { openAIEditor } from './ai-edit.mjs';
 import { createBilling } from './billing.mjs';
 import { qrMatrix } from './qr.mjs';
+import configuration from '../configuration.cjs';
+import {visitorCookie,recordVisit,analyticsSummary} from './analytics.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -29,6 +31,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
     parseProject(JSON.stringify(r.project));
     if (f !== r.id + '.json') throw new Error('저장된 앱 ID가 일치하지 않습니다.');
     records.set(r.id, r);
+    if(!/^[a-f0-9]{64}$/.test(r.slug))await persist({...r,legacySlug:r.slug,slug:hash('app:'+r.id)});
   }
   let queue = Promise.resolve();
   function serial(fn) { const job = queue.catch(() => {}).then(fn); queue = job; return job; }
@@ -39,7 +42,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   }
   const summary = r => ({ id:r.id, projectId:r.project.id, name:r.project.name, slug:r.slug,
     url:base.origin + '/a/' + r.slug, status:r.status, version:r.version, publishedAt:r.publishedAt,
-    stats:r.stats, allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute } });
+    stats:analyticsSummary(r), allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute } });
   function send(res, code, data) { const body=JSON.stringify(data); res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(body); }
   async function body(req) {
     const chunks=[]; let size=0;
@@ -74,23 +77,25 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         else send(res,200,await billing.confirm(input.id,input.session,input.paymentKey,input.amount));
         return;
       }
-      if(req.method==='GET' && (path==='/runtime.js' || /^\/a\/[a-f0-9-]{36}$/.test(path))) {
+      if(req.method==='GET' && (path==='/runtime.js' || /^\/a\/(?:[a-f0-9]{64}|[a-f0-9-]{36})$/.test(path))) {
         const js=path==='/runtime.js';
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: https: http:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
         res.writeHead(200,{'Content-Type':js?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store'});
         res.end(await readFile(join(here,js?'runtime.js':'runtime.html'))); return;
       }
-      const publicMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9-]{36})$/);
+      const publicMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64}|[a-f0-9-]{36})$/);
       if(req.method==='GET' && publicMatch) {
         await serial(async () => {
-          const r=[...records.values()].find(r=>r.slug===publicMatch[1]);
+          const r=[...records.values()].find(r=>r.slug===publicMatch[1]||r.legacySlug===publicMatch[1]);
           if(!r || r.status!=='running') { send(res,404,{error:'현재 실행 중인 앱이 아닙니다.'}); return; }
           const now=Date.now(); let win=windows.get(r.id);
           if(!win || now-win.start>=60000) { win={start:now,count:0}; windows.set(r.id,win); }
           if(++win.count>requestsPerMinute) { res.setHeader('Retry-After','60'); send(res,429,{error:'접속이 많습니다. 잠시 후 다시 시도해주세요.'}); return; }
           const payload={project:r.project,version:r.version};
           const bytes=Buffer.byteLength(JSON.stringify(payload));
-          await persist({...r,stats:{views:r.stats.views+1,bytes:r.stats.bytes+bytes}});
+          const visitor=visitorCookie(req.headers,base.protocol==='https:');
+          await persist(recordVisit(r,visitor.id,bytes));
+          if(visitor.cookie)res.setHeader('Set-Cookie',visitor.cookie);
           send(res,200,payload);
         }); return;
       }
@@ -132,7 +137,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
           const old=records.get(id);
           if(!old && [...records.values()].filter(r=>r.owner===owner).length>=50) { send(res,409,{error:'앱은 최대 50개까지 게시할 수 있습니다.'}); return; }
           if(old?.digest===digest && old.status==='running') { send(res,200,summary(old)); return; }
-          const r={ id,owner,project,digest,slug:old?.slug || randomUUID(),status:'running',
+          const r={ ...old,id,owner,project,digest,slug:old?.slug || hash('app:'+id),status:'running',
             version:(old?.version || 0)+(old?.digest===digest?0:1),publishedAt:new Date().toISOString(),
             stats:old?.stats || {views:0,bytes:0} };
           await persist(r); send(res,200,summary(r));
@@ -159,7 +164,7 @@ if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url))
   const configFile=resolve(process.env.SERVER_CONFIG || join(here,'config.local.json'));
   const config=JSON.parse(await readFile(configFile,'utf8'));
   const host=process.env.HOST || config.host || '127.0.0.1', port=Number(process.env.PORT || config.port || 8787);
-  const server=await createAppServer({dataDir,tokens:config.tokens,publicBase:process.env.PUBLIC_BASE_URL || config.publicBase,
+  const server=await createAppServer({dataDir,tokens:config.tokens,publicBase:process.env.APP_DOMAIN?configuration.domainOrigin(process.env.APP_DOMAIN):(process.env.PUBLIC_BASE_URL || config.publicBase),
     allowedOrigins:config.allowedOrigins || [],billingOptions:{...(config.creditPacks?{packs:config.creditPacks}:{}),...(config.aiCreditCost?{cost:config.aiCreditCost}:{})}});
   server.listen(port,host,()=>console.log('App server listening on '+host+':'+port));
 }

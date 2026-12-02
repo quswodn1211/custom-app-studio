@@ -8,19 +8,20 @@
 Node.js 24를 사용합니다. 서버 자체는 외부 npm 의존성이 없습니다.
 
 ```powershell
-cd C:\src\ai_project\studio
+cd C:\src\ai_project\custom-app-studio-unpacked\studio
 npm run server:setup
 npm run server
 ```
 
 설정은 `server/config.local.json`에 생성됩니다. `tokens`의 첫 값이 관리 토큰입니다.
 기본 바인딩은 이 PC에서만 접근하는 `127.0.0.1:8787`입니다.
-앱 홈 → 서버 설정 → 주소 `http://localhost:8787`와 관리 토큰 → 연결.
-홈의 저장 앱 → 웹 게시 → 웹 열기. 로컬에서 저장한 버전이 게시됩니다.
+루트 `.env`의 `APP_DOMAIN`에 도메인을 입력합니다. `npm run server`가 이 파일을 읽습니다.
+앱 홈 → 연결 → 접속 토큰 입력. 서버 주소는 앱 설정에서 자동 적용되며 입력창은 없습니다.
+저장 탭 → 웹 게시 → 대시보드 → 웹 열기. 로컬에서 저장한 버전이 게시됩니다.
 편집 중 저장하지 않은 내용은 게시하지 않습니다.
 
-휴대폰 연결은 같은 Wi-Fi에서 config의 host를 `0.0.0.0`, publicBase를
-`http://PC의_LAN_IP:8787`로 바꾸고 서버를 재시작한 뒤 같은 주소를 앱에 입력합니다.
+휴대폰 연결은 같은 Wi-Fi에서 config의 host를 `0.0.0.0`, `.env`의 `APP_DOMAIN`을
+`http://PC의_LAN_IP:8787`로 바꾸고 서버와 Expo를 재시작합니다.
 휴대폰의 localhost는 휴대폰 자신입니다. 방화벽 변경은 자동으로 수행하지 않습니다.
 HTTP 연결은 개발용 LAN에서만 사용하고 인터넷 운영은 HTTPS 뒤에 배치해야 합니다.
 

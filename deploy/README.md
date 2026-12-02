@@ -11,9 +11,9 @@ npm run server:setup
 npm run server
 ```
 
-휴대폰 테스트는 `server/config.local.json`의 `host`를 `0.0.0.0`, `publicBase`를 `http://PC의-LAN-IP:8787`로 바꾼 뒤 재시작합니다. 앱 홈 → 서버 설정에 같은 주소와 설정 파일의 토큰을 입력합니다. 같은 Wi-Fi에서 테스트합니다. 인터넷에 HTTP로 토큰을 노출하지 마세요. 토큰은 연결 중 메모리에만 유지하고 서버 주소만 기기에 저장합니다.
+먼저 루트 `.env.example`을 `.env`로 복사합니다. 휴대폰 테스트는 `.env`의 `APP_DOMAIN`을 `http://PC의-LAN-IP:8787`로, `server/config.local.json`의 `host`를 `0.0.0.0`으로 설정합니다. 서버와 Expo를 재시작합니다. 앱 홈 → 연결에서 설정 파일의 토큰만 입력합니다. 서버 주소 입력창은 없고 환경 파일의 도메인이 적용됩니다. 같은 Wi-Fi에서 테스트하며 인터넷에는 HTTPS를 사용합니다. 토큰은 연결 중 메모리에만 유지합니다.
 
-홈에서 저장 앱을 웹 게시하면 `/a/고유ID` 주소가 만들어집니다. QR 버튼은 서버가 반환한 최신 주소를 코드로 표시합니다. 도메인 설정 전 QR은 LAN에서만 접속할 수 있습니다. 커스텀 앱에는 결제 화면이나 결제 SDK가 들어가지 않습니다.
+홈의 저장 탭에서 웹 게시하면 `/a/SHA-256해시` 주소가 만들어지고 대시보드로 이동합니다. 해시는 앱·소유자별로 고정되어 재게시해도 유지됩니다. QR 버튼은 서버가 반환한 최신 주소를 코드로 표시합니다. 도메인 설정 전 QR은 LAN에서만 접속할 수 있습니다. 기존 UUID 주소는 해시 주소로 전환하면서 이전 주소도 계속 지원합니다.
 
 ## EC2 + 도메인
 
@@ -25,29 +25,29 @@ npm run server
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work node:24-bookworm-slim node server/setup.mjs
-cp deploy/environment.example deploy/.env
+cp .env.example .env
 mkdir -p deploy/data
 sudo chown 1000:1000 deploy/data server/config.local.json
 sudo chmod 700 deploy/data
-sudo chmod 600 server/config.local.json deploy/.env
+sudo chmod 600 server/config.local.json .env
 ```
 
-4. `deploy/.env`에서 `APP_DOMAIN=apps.your-domain.com`을 지정합니다. 프로토콜과 경로는 넣지 않습니다. AI와 결제 키는 이 서버 파일에서만 설정합니다.
+4. 루트 `.env`에서 `APP_DOMAIN=apps.your-domain.com`을 지정합니다. Compose 배포에서는 프로토콜과 경로를 넣지 않습니다. AI와 결제 키는 이 파일에서만 설정합니다. 같은 도메인을 설정한 환경에서 Expo 앱을 다시 빌드합니다. 앱 공개 설정에는 도메인만 전달하고 AI·결제 비밀 키는 전달하지 않습니다.
 5. `server/config.local.json`의 `allowedOrigins`에는 별도 웹 편집기 주소가 있을 때만 정확한 출처를 추가합니다. 공개 앱과 결제 페이지는 같은 출처를 사용하므로 추가할 필요가 없습니다.
 
 ```sh
-docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
-docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
+docker compose --env-file .env -f deploy/compose.yaml config --quiet
+docker compose --env-file .env -f deploy/compose.yaml up -d --build
 curl --fail https://apps.your-domain.com/health
 ```
 
 Caddy가 인증서를 발급하고 HTTPS를 종료합니다. DNS와 80/443 접근이 맞아야 합니다. 앱 서버는 Docker 내부에서만 접근 가능합니다. Compose는 설정 파일과 데이터 폴더를 분리 마운트하고 로그 회전을 설정합니다.
 
-앱 홈 → 서버 설정에서 `https://apps.your-domain.com`과 본인의 토큰을 입력합니다. 저장 앱 게시 → 웹 열기 → QR을 다른 기기에서 확인합니다.
+앱 홈 → 연결에서 본인의 토큰을 입력합니다. 저장 탭 → 웹 게시 → 대시보드 → 웹 열기와 QR을 다른 기기에서 확인합니다.
 
 ## 도메인 변경
 
-`APP_DOMAIN`과 DNS를 변경하고 Compose를 다시 적용한 뒤, 앱의 서버 주소도 변경합니다. 게시된 앱의 고유ID는 유지됩니다. 홈 새로고침과 QR 열기로 새 주소를 가져옵니다. 이미 인쇄한 QR은 자동 변경되지 않습니다. 인쇄본을 유지하려면 이전 도메인을 유지하고 이전 경로를 새 도메인으로 리다이렉트해야 합니다.
+`.env`의 `APP_DOMAIN`과 DNS를 변경하고 Compose를 다시 적용한 뒤 Expo를 재시작하거나 앱을 다시 빌드합니다. 게시된 앱의 해시는 유지됩니다. 대시보드 새로고침과 QR 열기로 새 주소를 가져옵니다. 이미 인쇄한 QR은 자동 변경되지 않습니다. 인쇄본을 유지하려면 이전 도메인을 유지하고 이전 경로를 새 도메인으로 리다이렉트해야 합니다.
 
 ## 데이터·운영 범위
 

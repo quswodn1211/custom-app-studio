@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm,readFile,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -33,6 +33,7 @@ test('publish, isolated ownership, stable URLs, stop/start and real traffic',asy
   assert.equal((await request('/v1/apps',null)).status,401);
   const first=await request('/v1/apps/publish',A,{project});assert.equal(first.status,200);
   const r=first.data;assert.equal(r.version,1);assert.equal(r.stats.views,0);
+  assert.match(r.slug,/^[a-f0-9]{64}$/);
   assert.equal((await request('/v1/apps/publish',A,{project})).data.version,1);
   const ownB=await request('/v1/apps/publish',B,{project});assert.notEqual(ownB.data.id,r.id);assert.notEqual(ownB.data.slug,r.slug);
   assert.equal((await request('/v1/apps/'+r.id+'/stop',B,{})).status,404);
@@ -103,4 +104,13 @@ test('credit checkout gates AI and replays paid generations without charging twi
   const first=await request('/v1/ai/generate',A,payload),second=await request('/v1/ai/generate',A,payload);
   assert.equal(first.status,200);assert.equal(first.data.balance,9);assert.equal(second.data.project.id,first.data.project.id);assert.equal(calls,1);
   assert.equal((await request('/v1/billing',B)).data.balance,0);
+});
+test('legacy URLs remain readable after hash migration and republishing',async t=>{
+  const {request,dir}=await harness(t);const p=initialProject();const first=(await request('/v1/apps/publish',A,{project:p})).data;
+  const file=join(dir,first.id+'.json'),old=JSON.parse(await readFile(file,'utf8'));old.slug='11111111-1111-4111-8111-111111111111';await writeFile(file,JSON.stringify(old));
+  const migrated=await createAppServer({dataDir:dir,tokens:[A]});
+  const list=await invoke(migrated,'/v1/apps',{headers:{Authorization:'Bearer '+A}});const record=(await list.json()).apps[0];assert.match(record.slug,/^[a-f0-9]{64}$/);
+  assert.equal((await invoke(migrated,'/v1/public/apps/'+old.slug)).status,200);
+  p.name='Updated';await invoke(migrated,'/v1/apps/publish',{method:'POST',headers:{Authorization:'Bearer '+A},body:JSON.stringify({project:p})});
+  assert.equal((await invoke(migrated,'/v1/public/apps/'+old.slug)).status,200);
 });

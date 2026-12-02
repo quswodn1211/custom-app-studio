@@ -8,6 +8,8 @@ import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-
 import { viewport } from './src/viewport.mjs';
 import { publishingClient, makeRequestId } from './src/publishing.mjs';
 import ServicePanel from './src/ServicePanel';
+import Dashboard from './src/Dashboard';
+import Constants from 'expo-constants';
 import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeScreen, parseProject, isSafeUrl } from './src/model.mjs';
 
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
@@ -101,6 +103,7 @@ function Studio() {
   const wide = false;
   const [project, setProject] = useState(initialProject);
   const [route, setRoute] = useState('home');
+  const [homeTab,setHomeTab]=useState('saved');
   const [records, setRecords] = useState([]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -157,16 +160,17 @@ function Studio() {
   const [status, setStatus] = useState('불러오는 중');
   const [notice, setNotice] = useState('');
   const [serverSettings, setServerSettings] = useState(false);
-  const [serverUrl, setServerUrl] = useState('http://localhost:8787');
+  const serverUrl=Constants.expoConfig?.extra?.serverUrl||'http://localhost:8787';
   const [serverToken, setServerToken] = useState('');
   const [connection, setConnection] = useState(null);
   useEffect(()=>{let live=true;setAiCreditInfo(null);if(creating&&template==='ai'&&connection)connection.billing().then(info=>{if(live)setAiCreditInfo(info);}).catch(()=>{});return()=>{live=false;};},[creating,template,connection]);
   const [published, setPublished] = useState({});
+  const [dashboardUpdated,setDashboardUpdated]=useState(null);
   const [networkBusy, setNetworkBusy] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const networkLock = useRef(false);
   const remote = id => published[id];
-  function publishedList(apps) { setPublished(Object.fromEntries(apps.map(a=>[a.projectId,a]))); }
+  function publishedList(apps) { setPublished(Object.fromEntries(apps.map(a=>[a.projectId,a])));setDashboardUpdated(Date.now()); }
   async function serverAction(action) {
     if(networkLock.current) return;
     networkLock.current=true; setNetworkBusy(true);
@@ -177,17 +181,21 @@ function Studio() {
   function connect() { serverAction(async()=>{
     const client=publishingClient(serverUrl,serverToken);
     const result=await client.list(); publishedList(result.apps); setConnection(client); setServerSettings(false);
-    await AsyncStorage.setItem('studio.server.url',serverUrl.trim());
   }); }
   function refresh() { if(connection) serverAction(async()=>publishedList((await connection.list()).apps)); }
   function publishSaved(p) {
     if(!connection) { setServerSettings(true); return; }
-    serverAction(async()=>{const result=await connection.publish(p); setPublished(all=>({...all,[p.id]:result}));});
+    serverAction(async()=>{const result=await connection.publish(p); setPublished(all=>({...all,[p.id]:result}));setDashboardUpdated(Date.now());setHomeTab('dashboard');});
   }
-  function toggleRemote(p) {
-    if(!connection || !remote(p.id)) return;
-    serverAction(async()=>{const r=remote(p.id);const result=await connection.toggle(r.id,r.status!=='running');setPublished(all=>({...all,[p.id]:result}));});
+  function toggleRemote(r) {
+    if(!connection) return;
+    serverAction(async()=>{const result=await connection.toggle(r.id,r.status!=='running');setPublished(all=>({...all,[r.projectId]:result}));setDashboardUpdated(Date.now());});
   }
+  useEffect(()=>{
+    if(route!=='home'||homeTab!=='dashboard'||!connection)return;
+    refresh();const timer=setInterval(()=>{if(AppState.currentState==='active')refresh();},30000);
+    return()=>clearInterval(timer);
+  },[route,homeTab,connection]);
   const [transfer, setTransfer] = useState(null);
   const [json, setJson] = useState('');
   useEffect(() => {
@@ -203,7 +211,6 @@ function Studio() {
   const scale = Math.max(.2, Math.min(1, (width - 48) / WIDTH));
   useEffect(() => {
     let live = true;
-    AsyncStorage.getItem('studio.server.url').then(value=>{if(live&&value)setServerUrl(value);}).catch(()=>{});
     repository.list().then(({ records, warnings }) => { if (live) { setRecords(records); if (warnings.length) setNotice(warnings.join('\n')); } })
       .catch(() => { if (live) setNotice('저장 앱을 읽지 못했습니다. 앱을 다시 실행해주세요. 기존 데이터는 유지됩니다.'); })
       .finally(() => { if (live) setLoaded(true); });
@@ -329,31 +336,25 @@ function Studio() {
   </ScrollView>;
   if (!loaded) return <SafeAreaView style={styles.root}><Text style={{ padding: 40 }}>스튜디오를 준비하고 있습니다…</Text></SafeAreaView>;
   return <SafeAreaView style={styles.root}><NavigationBar hidden /><StatusBar barStyle="dark-content" hidden={preview && route === 'editor'} />
-    {route === 'home' ? <ScrollView contentContainerStyle={styles.homeContent}>
-      <Text style={styles.homeTitle}>내 앱</Text>
-      <View style={styles.row}><Button onPress={()=>setServerSettings(true)}>서버 설정</Button><Button disabled={!connection || networkBusy} onPress={refresh}>새로고침</Button>
+    {route === 'home' ? <View style={{flex:1}}><ScrollView contentContainerStyle={styles.homeContent}>
+      <View style={styles.row}><Button onPress={()=>setServerSettings(true)}>연결</Button>
       <Button onPress={()=>setServicePanel({type:'wallet'})}>AI 크레딧</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text></View>
 
-      <View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
+      {homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
       {!records.length && <View style={styles.empty}><Text style={styles.heading}>저장된 앱 없음</Text><Text style={styles.muted}></Text></View>}
       <View style={styles.appGrid}>{records.map(record => <View key={record.project.id} style={styles.appCard}>
         <View style={styles.appIcon}><Text style={{ fontSize: 26, color: '#6554e8' }}>{record.project.name.slice(0,1)}</Text></View>
         <Text style={styles.heading}>{record.project.name}</Text>
         <Text style={styles.muted}>{record.project.screens.length}개 화면 · 저장 {new Date(record.savedAt).toLocaleString()}</Text>
-        <View style={styles.metrics}>
-          <Text style={styles.muted}>{connectionError?'상태 확인 필요':remote(record.project.id)?.status==='running'?'구동 중':remote(record.project.id)?'중지됨':'미게시'}</Text>
-          <Text style={styles.muted}>접속 {remote(record.project.id)?.stats.views ?? '—'}회 · 전송 {remote(record.project.id)?(remote(record.project.id).stats.bytes/1024).toFixed(1)+' KB':'—'}</Text>
-          {remote(record.project.id) && <Text selectable style={styles.muted}>{remote(record.project.id).url}</Text>}
-        </View>
         <View style={styles.row}><Button active onPress={() => openProject(record.project)}>편집하기</Button>
           <Button onPress={() => { setJson(JSON.stringify(record.project, null, 2)); setTransfer('export'); }}>백업</Button>
           <Button disabled={networkBusy} onPress={()=>publishSaved(record.project)}>{remote(record.project.id)?'저장본 재게시':'웹 게시'}</Button>
-          {remote(record.project.id) && <><Button disabled={networkBusy || !connection} onPress={()=>toggleRemote(record.project)}>{remote(record.project.id).status==='running'?'중지':'구동'}</Button>
-            <Button onPress={()=>setServicePanel({type:'qr',id:remote(record.project.id).id})}>QR</Button>
-            <Button disabled={remote(record.project.id).status!=='running'} onPress={()=>Linking.openURL(remote(record.project.id).url).catch(()=>setNotice('주소를 열 수 없습니다.'))}>웹 열기</Button></>}</View>
-      </View>)}</View>
-    </ScrollView> : <View style={{ flex: 1 }}>
+        </View>
+      </View>)}</View></>:<View style={{marginTop:24}}><Dashboard apps={Object.values(published)} connected={!!connection} busy={networkBusy} error={connectionError} updatedAt={dashboardUpdated}
+        onRefresh={refresh} onConnect={()=>setServerSettings(true)} onToggle={toggleRemote} onQr={app=>setServicePanel({type:'qr',id:app.id})}
+        onOpen={app=>Linking.openURL(app.url).catch(()=>setNotice('주소를 열 수 없습니다.'))}/></View>}
+    </ScrollView><View style={styles.bottomTabs}>{[['saved','저장'],['dashboard','대시보드']].map(([key,label])=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:homeTab===key}} onPress={()=>setHomeTab(key)} style={[styles.bottomTab,homeTab===key&&styles.tabSelected]}><Text style={[styles.buttonText,homeTab===key&&{color:'#6554e8'}]}>{label}</Text></Pressable>)}</View></View> : <View style={{ flex: 1 }}>
       <View style={[styles.workspace, { paddingTop: 38 }]}>
         <View pointerEvents="none" style={styles.breadcrumb}><Text numberOfLines={1} style={styles.breadcrumbText}>{project.name}</Text><Text numberOfLines={1} style={styles.breadcrumbText}>{project.screens.indexOf(screen) + 1}/{project.screens.length} · {screen.name}</Text></View>
         {!preview && tab === 'library' && library}
@@ -405,10 +406,10 @@ function Studio() {
     <Modal visible={serverSettings} animationType="slide" onRequestClose={()=>{if(!networkBusy)setServerSettings(false);}}>
       <SafeAreaView style={styles.root}><ScrollView contentContainerStyle={styles.homeContent} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>서버 연결</Text><InlineNotice message={notice} dismiss={()=>setNotice('')} />
-        <Field label="서버 주소" value={serverUrl} onChange={setServerUrl} />
+        <Text selectable style={styles.muted}>{serverUrl}</Text>
         <Text style={styles.label}>관리 토큰</Text><TextInput accessibilityLabel="관리 토큰" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.input} value={serverToken} onChangeText={setServerToken} />
         <View style={[styles.row,{marginTop:20}]}><Button active disabled={networkBusy} onPress={connect}>연결</Button><Button disabled={networkBusy} onPress={()=>setServerSettings(false)}>닫기</Button>
-        <Button disabled={!connection || networkBusy} onPress={()=>{setConnection(null);setPublished({});setServerToken('');setConnectionError(false);setServerSettings(false);}}>연결 해제</Button></View>
+        <Button disabled={!connection || networkBusy} onPress={()=>{setConnection(null);setPublished({});setDashboardUpdated(null);setServerToken('');setConnectionError(false);setServerSettings(false);}}>연결 해제</Button></View>
       </ScrollView></SafeAreaView>
     </Modal>
     <Modal visible={inspectOpen && route === 'editor'} animationType="slide" onRequestClose={() => setInspectOpen(false)}>
