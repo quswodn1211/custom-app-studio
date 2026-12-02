@@ -182,16 +182,26 @@ function Studio() {
     catch(e) { if(e.status===401 && connection){setConnection(null);setPublished({});setDashboardUpdated(null);setGuide(false);setFirstGuide(false);setServerSettings(true);} setConnectionError(true); setNotice(e.message || '서버에 연결할 수 없습니다.'); }
     finally { networkLock.current=false; setNetworkBusy(false); }
   }
+  const walletAfterLogin=useRef(false);
+  function openWallet() {
+    if(connection) {setServicePanel({type:'wallet'});return;}
+    walletAfterLogin.current=true;setNotice('');setServerSettings(true);
+  }
+  function finishLogin() {
+    if(walletAfterLogin.current) {walletAfterLogin.current=false;setServicePanel({type:'wallet'});}
+  }
+  function closeLogin() {walletAfterLogin.current=false;setPassword('');setServerSettings(false);}
   function connect() { serverAction(async()=>{
     const session=await authenticate(serverUrl,email,password,register);
     const client=publishingClient(serverUrl,session.token);
     setPassword(''); setNotice(''); setConnection(client);
     setServerSettings(false); setFirstGuide(!session.guideSeen); setGuide(!session.guideSeen);
+    if(session.guideSeen)finishLogin();
     publishedList((await client.list()).apps);
   }); }
   function closeGuide() {
     if(!firstGuide) {setGuide(false);return;}
-    serverAction(async()=>{await connection.guide();setFirstGuide(false);setGuide(false);setNotice('');});
+    serverAction(async()=>{await connection.guide();setFirstGuide(false);setGuide(false);finishLogin();setNotice('');});
   }
   function logout() {
     serverAction(async()=>{await connection.logout();setConnection(null);setPublished({});setDashboardUpdated(null);setServerSettings(false);setNotice('');});
@@ -352,7 +362,7 @@ function Studio() {
   return <SafeAreaView style={styles.root}><NavigationBar hidden /><StatusBar barStyle="dark-content" hidden={preview && route === 'editor'} />
     {route === 'home' ? <View style={{flex:1}}><ScrollView contentContainerStyle={styles.homeContent}>
       <View style={styles.row}><Button onPress={()=>setServerSettings(true)}>{connection?'계정':'로그인'}</Button>
-      <Button onPress={()=>setServicePanel({type:'wallet'})}>AI 크레딧</Button>
+      <Button onPress={openWallet}>AI 크레딧</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text><View style={{marginLeft:'auto'}}><Pressable accessibilityRole="button" accessibilityLabel="사용 가이드" hitSlop={8} onPress={()=>setGuide(true)}><Text style={styles.heading}>?</Text></Pressable></View></View>
 
       {homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
@@ -427,7 +437,7 @@ function Studio() {
         <Button active disabled={networkBusy} onPress={closeGuide}>{firstGuide?'시작하기':'닫기'}</Button>
       </ScrollView></SafeAreaView>
     </Modal>
-    <Modal visible={serverSettings} animationType="slide" onRequestClose={()=>{if(!networkBusy)setServerSettings(false);}}>
+    <Modal visible={serverSettings} animationType="slide" onRequestClose={()=>{if(!networkBusy)closeLogin();}}>
       <SafeAreaView style={styles.root}><ScrollView contentContainerStyle={styles.homeContent} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>{connection?'계정':register?'회원가입':'로그인'}</Text>
         <InlineNotice message={notice} dismiss={()=>setNotice('')} />
@@ -436,7 +446,7 @@ function Studio() {
           <TextInput placeholder={register?'비밀번호 (10자 이상)':'비밀번호'} accessibilityLabel="비밀번호" secureTextEntry autoCapitalize="none" style={styles.input} value={password} onChangeText={setPassword}/>
           <Button active disabled={networkBusy} onPress={connect}>{register?'가입하고 시작':'로그인'}</Button>
           <Button disabled={networkBusy} onPress={()=>{setRegister(!register);setNotice('');}}>{register?'로그인으로':'회원가입'}</Button></>}
-        <Button disabled={networkBusy} onPress={()=>{setPassword('');setServerSettings(false);}}>닫기</Button>
+        <Button disabled={networkBusy} onPress={closeLogin}>닫기</Button>
       </ScrollView></SafeAreaView>
     </Modal>
     <Modal visible={inspectOpen && route === 'editor'} animationType="slide" onRequestClose={() => setInspectOpen(false)}>
