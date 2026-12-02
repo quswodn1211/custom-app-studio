@@ -31,7 +31,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
       </View><Text selectable style={s.url}>{qr.url}</Text><Button onPress={()=>Share.share({message:qr.url}).catch(e=>setError(e.message))}>주소 공유</Button></>}
     {wallet&&<><Text style={s.balance}>{wallet.balance} 크레딧</Text><Text style={s.muted}>AI 요청 완료 시 {wallet.cost} 크레딧{wallet.mode==='test'?' · 테스트':''}</Text></>}
     {mode.type==='ai'&&<>
-      <TextInput accessibilityLabel="AI 편집 명령" placeholder="버튼을 보라색으로 바꿔줘" value={prompt} editable={!busy} maxLength={3000} onChangeText={v=>{setPrompt(v);setCandidate(null);request.current=null;}} onSubmitEditing={()=>{if(client&&prompt.trim()&&!busy)generate();}} style={s.input}/>
+      <TextInput accessibilityLabel="AI 편집 명령" placeholder="버튼을 보라색으로 바꿔줘" value={prompt} editable={!busy} maxLength={50} onChangeText={v=>{setPrompt(v);setCandidate(null);request.current=null;}} onSubmitEditing={()=>{if(client&&prompt.trim()&&!busy)generate();}} style={s.input}/>
       <Button disabled={busy||!client||!prompt.trim()||!!candidate} onPress={generate}>{busy?'수정 중…':'변경안 생성'}</Button>
       {candidate&&<>{renderPreview(candidate)}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
     </>}

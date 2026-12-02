@@ -452,7 +452,7 @@ function Studio() {
         <Button active={template==='ai'} onPress={()=>setTemplate('ai')}>AI로 만들기</Button>
         {template==='ai' && <>
           {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance} · 생성 완료 시 {aiCreditInfo.cost} 크레딧</Text>}
-          <TextInput accessibilityLabel="만들 앱 요청" placeholder="어떤 앱을 만들까요?" multiline maxLength={3000} value={aiPrompt} onChangeText={setAiPrompt}
+          <TextInput accessibilityLabel="만들 앱 요청" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={setAiPrompt}
             style={[styles.input,{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
           <View style={styles.row}><Button active disabled={aiBusy||!newName.trim()||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>
             {aiBusy&&<><Text style={styles.muted}>생성 중…</Text><Button onPress={cancelAI}>생성 취소</Button></>}</View>

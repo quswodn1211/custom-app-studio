@@ -136,3 +136,18 @@ test('account sessions retain ownership and first-login guide state',async t=>{
   assert.equal(other.data.guideSeen,false);
   assert.deepEqual((await request('/v1/apps',other.data.token)).data.apps,[]);
 });
+test('test account receives ten credits once and rejects oversized AI prompts before charging',async t=>{
+  const {request}=await harness(t,{billingRequired:true,aiGenerate:async()=>initialProject(),billingOptions:{provider:{mode:'test',enabled:false}}});
+  const credentials={email:'trial@example.com',password:'example-pass-123'};
+  const {token}=(await request('/v1/auth/register',null,credentials)).data;
+  const wallet=async token=>(await request('/v1/billing',token)).data.balance;
+  assert.equal(await wallet(token),10);
+  const input={name:'Studio',prompt:'a'.repeat(51),requestId:'trial_request_001'};
+  assert.equal((await request('/v1/ai/generate',token,input)).status,400);
+  assert.equal((await request('/v1/ai/edit',token,{...input,project:initialProject()})).status,400);
+  assert.equal(await wallet(token),10);
+  input.prompt='a'.repeat(50);
+  assert.equal((await request('/v1/ai/generate',token,input)).status,200);
+  const next=(await request('/v1/auth/login',null,credentials)).data.token;
+  assert.equal(await wallet(next),9);
+});

@@ -13,7 +13,7 @@ export const blueprintSchema = object({screens:{type:'array',items:object({
 const error=(message,status=502)=>Object.assign(new Error(message),{status});
 export function validatePrompt(name,prompt) {
   if(typeof name!=='string'||!name.trim()||name.trim().length>60) throw error('앱 제목을 1~60자로 입력해주세요.',400);
-  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>3000) throw error('요청 내용을 1~3000자로 입력해주세요.',400);
+  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>50) throw error('요청 내용을 1~50자로 입력해주세요.',400);
 }
 export function blueprintToProject(blueprint,name) {
   const invalid=()=>{throw error('AI 결과를 적용할 수 없습니다. 다시 생성해주세요.');};

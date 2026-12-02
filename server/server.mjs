@@ -5,7 +5,7 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseProject } from '../src/model.mjs';
-import { openAIGenerator, generationGate } from './ai.mjs';
+import { openAIGenerator, generationGate, validatePrompt } from './ai.mjs';
 import { openAIEditor } from './ai-edit.mjs';
 import { createBilling } from './billing.mjs';
 import { qrMatrix } from './qr.mjs';
@@ -119,6 +119,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       const token=user ? null : tokens.find(t=>same(t,supplied));
       if(!user && !token) { send(res,401,{error:'다시 로그인해주세요.'}); return; }
       const owner=user?.id || hash(token);
+      if(user && (path==='/v1/billing' || path.startsWith('/v1/ai/'))) await billing.grantTrial(owner);
       if(req.method==='GET' && path==='/v1/billing') {send(res,200,billing.summary(owner));return;}
       if(req.method==='POST' && path==='/v1/billing/orders') {
         const input=await body(req),order=await billing.create(owner,input.packId);
@@ -132,6 +133,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         const input=await body(req), controller=new AbortController();
         const editing=path.endsWith('/edit');
         if(editing){try{input.project=parseProject(JSON.stringify(input.project));input.name=input.project.name;}catch{send(res,400,{error:'편집할 앱이 올바르지 않습니다.'});return;}}
+        validatePrompt(input?.name,input?.prompt);
         const disconnected=()=>{if(!res.writableEnded)controller.abort();};
         res.on?.('close',disconnected);
         try {

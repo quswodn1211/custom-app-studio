@@ -28,10 +28,16 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
   try{state=JSON.parse(await readFile(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
   let queue=Promise.resolve();
   async function transaction(fn){const job=queue.catch(()=>{}).then(async()=>{const next=structuredClone(state);const result=await fn(next);const temp=file+'.'+randomUUID()+'.tmp';const handle=await open(temp,'wx',0o600);try{await handle.writeFile(JSON.stringify(next));await handle.sync();}finally{await handle.close();}await rename(temp,file);state=next;return result;});queue=job;return job;}
-  const available=(s,owner)=>Object.values(s.orders).filter(o=>o.owner===owner&&o.status==='paid').reduce((n,o)=>n+o.remaining,0);
+  function release(s,job) {
+    for(const [id,n] of job.allocations) {
+      if(id==='trial') s.trials[job.owner]+=n;
+      else if(s.orders[id].status==='paid') s.orders[id].remaining+=n;
+    }
+  }
+  const available=(s,owner)=>Object.values(s.orders).filter(o=>o.owner===owner&&o.status==='paid').reduce((n,o)=>n+o.remaining,s.trials?.[owner]??0);
   const blocked=(s,owner)=>Object.values(s.orders).some(o=>o.owner===owner&&o.reviewRequired);
   // Interrupted generations release their reservation on restart. Completed results remain replayable.
-  await transaction(s=>{for(const job of Object.values(s.jobs))if(job.status==='pending'){for(const [id,n]of job.allocations)s.orders[id].remaining+=n;job.status='failed';}});
+  await transaction(s=>{for(const job of Object.values(s.jobs))if(job.status==='pending'){release(s,job);job.status='failed';}});
   function owned(s,owner,id){const o=s.orders[id];if(!o||o.owner!==owner)throw fail('주문을 찾을 수 없습니다.',404);return o;}
   function accept(s,o,p){
     if(p.orderId!==o.id||p.totalAmount!==o.amount||p.currency!=='KRW'||typeof p.paymentKey!=='string')throw fail('결제 정보가 주문과 일치하지 않습니다.',409);
@@ -42,6 +48,10 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
   }
   return {
     provider,
+    async grantTrial(owner) {
+      if(provider.mode==='live' || Object.hasOwn(state.trials??{},owner)) return;
+      await transaction(s=>{s.trials??={};s.trials[owner]??=10;});
+    },
     summary:owner=>({mode:provider.mode,enabled:provider.enabled,cost,packs,balance:available(state,owner),reviewRequired:blocked(state,owner),
       orders:Object.values(state.orders).filter(o=>o.owner===owner).map(({id,amount,credits,remaining,status,createdAt})=>({id,amount,credits,remaining,status,createdAt})).reverse(),
       usage:Object.values(state.jobs).filter(j=>j.owner===owner).map(j=>({id:j.id,status:j.status,createdAt:j.createdAt,cost:j.status==='done'?(j.cost??cost):0})).reverse()}),
@@ -80,12 +90,14 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
         const old=s.jobs[key];if(old){if(old.fingerprint!==fingerprint)throw fail('요청 ID가 중복되었습니다.',409);if(old.status==='done')return old.result;throw fail(old.status==='pending'?'처리 중입니다. 잠시 후 다시 확인해주세요.':'종료된 요청입니다. 다시 시도해주세요.',old.status==='pending'?409:410);}
         if(available(s,owner)<cost)throw fail('AI 크레딧이 부족합니다.',402);
         let left=cost;const allocations=[];
+        const trial=Math.min(left,s.trials?.[owner]??0);
+        if(trial){s.trials[owner]-=trial;left-=trial;allocations.push(['trial',trial]);}
         for(const o of Object.values(s.orders)){if(o.owner!==owner||o.status!=='paid')continue;const n=Math.min(left,o.remaining);if(n){o.remaining-=n;left-=n;allocations.push([o.id,n]);}if(!left)break;}
         s.jobs[key]={id,owner,fingerprint,status:'pending',allocations,cost,createdAt:now()};return null;
       });
       if(prior)return prior;
       try{const result=await generate();await transaction(s=>{s.jobs[key].status='done';s.jobs[key].result=result;});return result;}
-      catch(e){await transaction(s=>{const j=s.jobs[key];if(j.status==='pending'){for(const [order,n]of j.allocations)if(s.orders[order].status==='paid')s.orders[order].remaining+=n;j.status='failed';}});throw e;}
+      catch(e){await transaction(s=>{const j=s.jobs[key];if(j.status==='pending'){release(s,j);j.status='failed';}});throw e;}
     }
   };
 }
