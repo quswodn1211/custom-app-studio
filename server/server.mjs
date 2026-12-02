@@ -113,6 +113,9 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         send(res,200,{ok:true}); return;
       }
       const user=auth.session(supplied);
+      if(req.method==='GET' && path==='/v1/auth/me') {
+        send(res,user?200:401,user?{guideSeen:user.guideSeen}:{error:'사용자 로그인 토큰을 확인해주세요.'}); return;
+      }
       const token=user ? null : tokens.find(t=>same(t,supplied));
       if(!user && !token) { send(res,401,{error:'다시 로그인해주세요.'}); return; }
       const owner=user?.id || hash(token);
