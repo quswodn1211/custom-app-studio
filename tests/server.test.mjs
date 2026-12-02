@@ -10,7 +10,7 @@ const A='a'.repeat(64), B='b'.repeat(64);
 // Exercise the real HTTP handler and file store without opening a network socket.
 async function invoke(server,path,{method='GET',headers={},body}={}) {
   const req=Readable.from(body===undefined?[]:[Buffer.from(body)]);
-  req.url=path;req.method=method;req.headers=Object.fromEntries(Object.entries(headers).map(([k,v])=>[k.toLowerCase(),v]));
+  req.socket={remoteAddress:'127.0.0.1'};req.url=path;req.method=method;req.headers=Object.fromEntries(Object.entries(headers).map(([k,v])=>[k.toLowerCase(),v]));
   let status=200, output='';const responseHeaders=new Headers();
   const res={headersSent:false,setHeader(k,v){responseHeaders.set(k,v);},
     writeHead(code,values={}){status=code;for(const [k,v]of Object.entries(values))responseHeaders.set(k,v);this.headersSent=true;},
@@ -113,4 +113,26 @@ test('legacy URLs remain readable after hash migration and republishing',async t
   assert.equal((await invoke(migrated,'/v1/public/apps/'+old.slug)).status,200);
   p.name='Updated';await invoke(migrated,'/v1/apps/publish',{method:'POST',headers:{Authorization:'Bearer '+A},body:JSON.stringify({project:p})});
   assert.equal((await invoke(migrated,'/v1/public/apps/'+old.slug)).status,200);
+});
+
+test('account sessions retain ownership and first-login guide state',async t=>{
+  const {request}=await harness(t);
+  const credentials={email:'studio@example.com',password:'example-pass-123'};
+  const first=await request('/v1/auth/register',null,credentials);
+  assert.equal(first.status,200);
+  assert.equal(first.data.guideSeen,false);
+  const token=first.data.token;
+  assert.equal((await request('/v1/auth/register',null,credentials)).status,409);
+  assert.equal((await request('/v1/auth/login',null,{...credentials,password:'wrong'})).status,401);
+  assert.equal((await request('/v1/apps/publish',token,{project:initialProject()})).status,200);
+  assert.equal((await request('/v1/auth/guide',token,{})).status,200);
+  assert.equal((await request('/v1/auth/logout',token,{})).status,200);
+  assert.equal((await request('/v1/apps',token)).status,401);
+  const next=await request('/v1/auth/login',null,credentials);
+  assert.equal(next.data.guideSeen,true);
+  assert.notEqual(next.data.token,token);
+  assert.equal((await request('/v1/apps',next.data.token)).data.apps.length,1);
+  const other=await request('/v1/auth/register',null,{...credentials,email:'other@example.com'});
+  assert.equal(other.data.guideSeen,false);
+  assert.deepEqual((await request('/v1/apps',other.data.token)).data.apps,[]);
 });

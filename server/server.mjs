@@ -1,3 +1,4 @@
+import { accounts } from './accounts.mjs';
 import http from 'node:http';
 import { readFile, mkdir, writeFile, rename, readdir } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
@@ -24,6 +25,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   if(billing.provider.mode==='live'&&base.protocol!=='https:')throw new Error('Live payments require HTTPS');
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== '/') throw new Error('올바른 서버 기본 주소를 설정해주세요.');
   await mkdir(dataDir, { recursive: true });
+  const auth = await accounts(join(dataDir,'accounts'));
   const records = new Map(), windows = new Map();
   for (const f of await readdir(dataDir)) if (/^[a-f0-9]{64}\.json$/.test(f)) {
     // Fail startup on damaged data rather than silently overwriting published apps.
@@ -101,9 +103,19 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       }
       if(!path.startsWith('/v1/')) { send(res,404,{error:'찾을 수 없습니다.'}); return; }
       const supplied=(req.headers.authorization || '').replace(/^Bearer /,'');
-      const token=tokens.find(t=>same(t,supplied));
-      if(!token) { send(res,401,{error:'관리 토큰을 확인해주세요.'}); return; }
-      const owner=hash(token);
+      if(req.method==='POST' && ['/v1/auth/login','/v1/auth/register'].includes(path)) {
+        auth.limit(req.socket.remoteAddress);
+        const input=await body(req);
+        send(res,200,await serial(()=>auth.enter(input,path.endsWith('/register')))); return;
+      }
+      if(req.method==='POST' && ['/v1/auth/logout','/v1/auth/guide'].includes(path)) {
+        await serial(()=>auth.update(supplied,path.endsWith('/logout')));
+        send(res,200,{ok:true}); return;
+      }
+      const user=auth.session(supplied);
+      const token=user ? null : tokens.find(t=>same(t,supplied));
+      if(!user && !token) { send(res,401,{error:'다시 로그인해주세요.'}); return; }
+      const owner=user?.id || hash(token);
       if(req.method==='GET' && path==='/v1/billing') {send(res,200,billing.summary(owner));return;}
       if(req.method==='POST' && path==='/v1/billing/orders') {
         const input=await body(req),order=await billing.create(owner,input.packId);
