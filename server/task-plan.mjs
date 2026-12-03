@@ -1,3 +1,4 @@
+import {placeWidget} from './placement.mjs';
 import {widget,uid} from '../src/model.mjs';
 
 export function taskScreen(name){
@@ -16,7 +17,8 @@ function link(screen,label,target){
       return;
     }
   }
-  throw Object.assign(new Error('화면 이동 버튼을 배치할 빈 공간이 필요합니다.'),{status:422});
+  const button={...widget('button',600),height:36,text:label,action:{type:'navigate',value:target}};
+  placeWidget(screen,button);screen.widgets.push(button);
 }
 export function addCompletedScreen(project,from){
   const target={id:uid(),name:'완료한 항목',background:'#ffffff',widgets:[

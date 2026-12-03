@@ -34,11 +34,13 @@ function InlineNotice({ message, dismiss }) {
 }
 function Field({ label, value, onChange, numeric = false }) {
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
+  const focused=useRef(false);
+  useEffect(() => {if(!focused.current)setDraft(String(value));}, [value]);
   return <View style={{ marginBottom: 12, flexGrow: 1 }}><Text style={styles.label}>{label}</Text>
     <TextInput accessibilityLabel={label} style={styles.input} value={draft} keyboardType={numeric ? 'numeric' : 'default'}
-      onChangeText={v => { setDraft(v); if (!numeric) onChange(v); }}
-      onEndEditing={() => { if (numeric) { if (draft.trim() && Number.isFinite(Number(draft))) onChange(Number(draft)); else setDraft(String(value)); } }} />
+      onFocus={()=>{focused.current=true;}}
+      onChangeText={v => { setDraft(v); if (!numeric) onChange(v); else if(v.trim() && Number.isFinite(Number(v)))onChange(Number(v)); }}
+      onEndEditing={() => {focused.current=false;setDraft(String(value));}} />
   </View>;
 }
 function Palette({ label, value, onChange }) {
@@ -71,6 +73,8 @@ function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale 
   const resizeOrigin = useRef({ width: 0, height: 0 });
   const resize = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
+    onStartShouldSetPanResponderCapture: () => true,
+    onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => { hold.current.stop(); resizeOrigin.current = { width: current.current.item.width, height: current.current.item.height }; },
     onPanResponderMove: (_, g) => { const c = current.current; c.onMove(c.item.id, {
       width: Math.min(WIDTH - c.item.x, Math.round(resizeOrigin.current.width + g.dx / c.scale)),
@@ -448,8 +452,8 @@ function Studio() {
     </View>}
     {servicePanel&&<ServicePanel mode={servicePanel} client={connection} project={project} screenId={screen.id} widgetId={selectedId} revision={revision.current} onClose={()=>setServicePanel(null)}
       onApply={(candidate,version)=>{if(revision.current!==version){setNotice('편집 내용이 변경되어 적용하지 않았습니다.');return;}const before=project;edit(candidate);setAiUndo({project:before,after:revision.current});select(null);}}
-      renderPreview={candidate=><View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).background,overflow:'hidden'}}>
-        <TaskPreview shopping={(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.some(w=>w.type==='quantity')}>{(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={()=>{}} />)}</TaskPreview>
+      renderPreview={(page,onAction)=><View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:page.background,overflow:'hidden'}}>
+        <TaskPreview shopping={page.widgets.some(w=>w.type==='quantity')}>{page.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={onAction} />)}</TaskPreview>
       </View>}/>} 
     <Modal visible={preview && route === 'editor'} presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => notice ? setNotice('') : setPreview(false)}>
       <View style={{ flex: 1, backgroundColor: screen.background, overflow: 'hidden' }} onLayout={e => {
@@ -503,7 +507,7 @@ function Studio() {
       <View style={styles.overlay}><View style={styles.dialog}>
         <Text style={styles.heading}>{deletion?.name} 삭제</Text>
         <Text>{deletion?.kind==='saved'?'이 기기의 저장본과 미리보기 데이터를 삭제합니다.':'게시된 앱과 방문 통계, 행사 접수 내역을 삭제합니다.'}</Text>
-        <TextInput accessibilityLabel="삭제 확인 문자" placeholder="삭제를 입력하세요" value={confirmation} onChangeText={setConfirmation} editable={!networkBusy} style={styles.input}/>
+        <TextInput accessibilityLabel="삭제 확인 문자" placeholder="삭제" placeholderTextColor="#707681" value={confirmation} onChangeText={setConfirmation} editable={!networkBusy} style={styles.input}/>
         <InlineNotice message={notice} dismiss={()=>setNotice('')}/>
         <View style={styles.row}><Button disabled={networkBusy} onPress={()=>{setNotice('');setDeletion(null);}}>취소</Button>
         <Button danger disabled={networkBusy||confirmation!=='삭제'} onPress={confirmDelete}>삭제</Button></View>
@@ -564,7 +568,7 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: '#dfe3ed', backgroundColor: '#fafbfe', borderRadius: 8, padding: 10, color: '#17243b', fontSize: 14 },
   canvasArea: { alignItems: 'center', paddingVertical: 26, paddingHorizontal: 16 },
   canvas: { borderRadius: 4, overflow: 'hidden', elevation: 4, shadowColor: '#25325b', shadowOpacity: .12, shadowRadius: 20 },
-  handle: { position: 'absolute', right: -5, bottom: -5, width: 24, height: 24, backgroundColor: '#6554e8', borderRadius: 6, borderWidth: 3, borderColor: '#fff', zIndex: 10 },
+  handle: { position: 'absolute', right: 0, bottom: 0, width: 30, height: 30, backgroundColor: '#6554e8', borderRadius: 6, borderWidth: 3, borderColor: '#fff', zIndex: 10 },
   overlay: { flex: 1, backgroundColor: 'rgba(20,25,45,.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   dialog: { backgroundColor: '#fff', padding: 24, borderRadius: 20, width: '100%', maxWidth: 420 },
 });

@@ -9,7 +9,7 @@ import { parseProject } from '../src/model.mjs';
 import { openAIGenerator, generationGate, validatePrompt } from './ai.mjs';
 import { openAIEditor } from './ai-edit.mjs';
 import { createBilling } from './billing.mjs';
-import { qrMatrix } from './qr.mjs';
+import { qrMatrix, qrPng } from './qr.mjs';
 import configuration from '../configuration.cjs';
 import {visitorCookie,recordVisit,analyticsSummary} from './analytics.mjs';
 
@@ -91,6 +91,13 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: https: http:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
         res.writeHead(200,{'Content-Type':js?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store'});
         res.end(await readFile(join(here,js?path.slice(1):'runtime.html'))); return;
+      }
+      const qrDownload=path.match(/^\/a\/([a-f0-9]{64})\/qr\.png$/);
+      if(req.method==='GET'&&qrDownload){
+        const record=[...records.values()].find(r=>r.slug===qrDownload[1]);
+        if(!record){send(res,404,{error:'게시본을 찾을 수 없습니다.'});return;}
+        res.writeHead(200,{'Content-Type':'image/png','Content-Disposition':'attachment; filename="app-qr.png"','Cache-Control':'public, max-age=3600'});
+        res.end(qrPng(summary(record).url));return;
       }
       const eventMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64})\/events$/);
       if(eventMatch && ['GET','POST'].includes(req.method)){

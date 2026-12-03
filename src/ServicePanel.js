@@ -7,6 +7,7 @@ import {makeRequestId} from './publishing.mjs';
 const Button=({children,onPress,disabled})=><Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button,disabled&&{opacity:.4}]}><Text style={{color:'#fff'}}>{children}</Text></Pressable>;
 export default function ServicePanel({mode,onClose,client,project,screenId,widgetId,revision,onApply,renderPreview}){
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(null),[qr,setQr]=useState(null);
+  const [previewPage,setPreviewPage]=useState(screenId);
   const [events,setEvents]=useState([]);
   const [prompt,setPrompt]=useState(''),[candidate,setCandidate]=useState(null),[confirmRefund,setConfirmRefund]=useState(null);
   const controller=useRef(null),lock=useRef(false),alive=useRef(true),request=useRef(null);
@@ -27,7 +28,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     let r;
     try{r=await client.edit(source.project,prompt,source.screenId,source.widgetId,controller.current.signal,request.current);}
     catch(e){if(e.status&&e.status!==409)request.current=null;throw e;}
-    if(alive.current){setCandidate(parseProject(JSON.stringify(r.project)));await refresh();}
+    if(alive.current){setPreviewPage(source.screenId);setCandidate(parseProject(JSON.stringify(r.project)));await refresh();}
   });}
   return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
     <View style={s.row}><Text style={s.title}>{mode.type==='events'?'접수 내역':mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 크레딧'}</Text><Button onPress={onClose}>닫기</Button></View>
@@ -38,12 +39,12 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     {mode.type==='qr'&&qr&&<>
       <View accessibilityLabel="앱 접속 QR 코드" style={{alignSelf:'center',backgroundColor:'#fff',padding:24,marginVertical:24}}>
         {qr.matrix.map((row,y)=><View key={y} style={{flexDirection:'row'}}>{row.map((black,x)=><View key={x} style={{width:5,height:5,backgroundColor:black?'#000':'#fff'}} />)}</View>)}
-      </View><Text selectable style={s.url}>{qr.url}</Text><Button onPress={()=>Share.share({message:qr.url}).catch(e=>setError(e.message))}>주소 공유</Button></>}
+      </View><Text selectable style={s.url}>{qr.url}</Text><Button onPress={()=>Linking.openURL(qr.url+'/qr.png').catch(()=>setError('QR 이미지를 다운로드할 수 없습니다.'))}>QR 이미지 다운로드</Button><Button onPress={()=>Share.share({message:qr.url}).catch(e=>setError(e.message))}>주소 공유</Button></>}
     {wallet&&<><Text style={s.balance}>{wallet.balance} 크레딧</Text><Text style={s.muted}>AI 요청 완료 시 {wallet.cost} 크레딧{wallet.mode==='test'?' · 테스트':''}</Text></>}
     {mode.type==='ai'&&<>
       <TextInput accessibilityLabel="AI 편집 명령" placeholder="버튼을 보라색으로 바꿔줘" value={prompt} editable={!busy} maxLength={50} onChangeText={v=>{setPrompt(v);setCandidate(null);request.current=null;}} onSubmitEditing={()=>{if(client&&prompt.trim()&&!busy)generate();}} style={s.input}/>
       <Button disabled={busy||!client||!prompt.trim()||!!candidate} onPress={generate}>{busy?'수정 중…':'변경안 생성'}</Button>
-      {candidate&&<>{renderPreview(candidate)}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
+      {candidate&&<>{renderPreview(candidate.screens.find(s=>s.id===previewPage)||candidate.screens[0],action=>{if(action.type==='navigate')setPreviewPage(action.value);})}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
     </>}
     {mode.type==='wallet'&&wallet&&<>
       <View style={s.row}>{wallet.packs.map(pack=><Button key={pack.id} disabled={busy||!wallet.enabled||(Platform.OS!=='web'&&wallet.mode==='live')} onPress={()=>run(async()=>{const o=await client.order(pack.id);await Linking.openURL(o.url);})}>{pack.credits} 크레딧 · {pack.amount.toLocaleString()}원</Button>)}</View>
