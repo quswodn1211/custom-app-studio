@@ -1,5 +1,5 @@
 import React, {useRef,useState} from 'react';
-import {View,Text,Image,Pressable,ScrollView,useWindowDimensions,StyleSheet} from 'react-native';
+import {View,Text,Image,Pressable,ScrollView,StyleSheet} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 
 export const slides = [
@@ -13,7 +13,7 @@ export const slides = [
 ];
 
 export default function Guide({onClose,busy,error}) {
-  const {width}=useWindowDimensions();
+  const [{width,height},setViewport]=useState({width:0,height:0});
   const pager=useRef(null);
   const [page,setPage]=useState(0);
   function move(index) {
@@ -23,15 +23,17 @@ export default function Guide({onClose,busy,error}) {
   const control=(label,action,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={s.control}><Text style={{color:disabled?'#aaa':'#5142bf'}}>{label}</Text></Pressable>;
   return <SafeAreaView style={s.root}>
     <View style={s.top}>{control('건너뛰기',onClose,busy)}</View>
-    <ScrollView style={{flex:1}} ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+    <View style={s.viewport} onLayout={({nativeEvent:{layout}})=>setViewport(prev=>prev.width===layout.width&&prev.height===layout.height?prev:{width:layout.width,height:layout.height})}>
+    {width>0&&height>0&&<ScrollView style={StyleSheet.absoluteFill} ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
       onContentSizeChange={()=>pager.current?.scrollTo({x:page*width,animated:false})}
       onMomentumScrollEnd={e=>setPage(Math.min(slides.length-1,Math.max(0,Math.round(e.nativeEvent.contentOffset.x/width))))}>
-      {slides.map((slide,i)=><View key={i} style={[s.slide,{width}]}>
+      {slides.map((slide,i)=><View key={i} style={[s.slide,{width,height}]}>
         <View style={s.image}><Image source={slide.image} accessibilityLabel={slide.title} resizeMode="contain" style={s.screenshot}/></View>
         <Text accessibilityRole="header" style={s.title}>{slide.title}</Text>
         <Text style={s.caption}>{slide.text}</Text>
       </View>)}
-    </ScrollView>
+    </ScrollView>}
+    </View>
     {!!error&&<Text accessibilityRole="alert">{error}</Text>}
     <View style={s.nav}>{control('이전',()=>move(page-1),page===0)}
       <Text>{page+1} / {slides.length}</Text>
@@ -40,7 +42,8 @@ export default function Guide({onClose,busy,error}) {
 }
 const s=StyleSheet.create({
   root:{flex:1,backgroundColor:'#fff'},top:{alignItems:'flex-end',paddingHorizontal:16},
-  slide:{paddingHorizontal:24,paddingBottom:12},image:{flex:1,minHeight:0},
+  viewport:{flex:1,minHeight:0},
+  slide:{flexShrink:0,paddingHorizontal:24,paddingBottom:12},image:{flex:1,minHeight:0},
   screenshot:{width:'100%',height:'100%'},title:{textAlign:'center',marginTop:16,fontSize:22,fontWeight:'700',color:'#17243b'},
   caption:{textAlign:'center',marginTop:8,fontSize:16,lineHeight:23,color:'#384459'},control:{padding:16},
   nav:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:16}
