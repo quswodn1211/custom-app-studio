@@ -194,6 +194,7 @@ function Studio() {
   const serverUrl=Constants.expoConfig?.extra?.serverUrl||'http://localhost:8787';
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
+  const [passwordConfirmation,setPasswordConfirmation]=useState('');
   const [register,setRegister]=useState(false);
   const [guide,setGuide]=useState(false);
   const [firstGuide,setFirstGuide]=useState(false);
@@ -213,7 +214,10 @@ function Studio() {
     catch(e) { if(e.status===401 && connection){setDeletion(null);setConnection(null);setPublished({});setDashboardUpdated(null);setGuide(false);setFirstGuide(false);setHomeTab('saved');setRoute('home');setServicePanel(null);} setConnectionError(true); setNotice(e.message || '서버에 연결할 수 없습니다.'); }
     finally { networkLock.current=false; setNetworkBusy(false); }
   }
-  function connect(useGoogle=false) { serverAction(async()=>{
+  const passwordsMatch=passwordConfirmation.length>0 && password===passwordConfirmation;
+  function connect(useGoogle=false) {
+    if(register && !useGoogle && !passwordsMatch)return;
+    serverAction(async()=>{
     let profile;
     if(useGoogle) {
       const credential=await googleModule.signIn(googleClientId);
@@ -222,7 +226,7 @@ function Studio() {
     } else profile=await authenticate(serverUrl,email,password,register);
     const client=publishingClient(serverUrl,profile.token);
     const result=await client.list();
-    setPassword('');setRegister(false);
+    setPassword('');setPasswordConfirmation('');setRegister(false);
     setNotice('');setConnection(client);publishedList(result.apps);
     setFirstGuide(!profile.guideSeen);setGuide(!profile.guideSeen);
     setHomeTab('saved');
@@ -395,9 +399,11 @@ function Studio() {
 
       <TextInput placeholder="이메일" accessibilityLabel="이메일" autoCapitalize="none" keyboardType="email-address" style={styles.input} value={email} onChangeText={setEmail}/>
       <TextInput placeholder={register?'비밀번호 (10자 이상)':'비밀번호'} accessibilityLabel="비밀번호" secureTextEntry style={styles.input} value={password} onChangeText={setPassword}/>
-    <Button active disabled={networkBusy} onPress={()=>connect()}>{register?'가입하고 시작':'로그인'}</Button>
+    {register&&<TextInput placeholder="비밀번호 확인" accessibilityLabel="비밀번호 확인" autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.input} value={passwordConfirmation} onChangeText={setPasswordConfirmation}/>}
+    {register&&passwordConfirmation.length>0&&!passwordsMatch&&<Text accessibilityLiveRegion="polite" style={{color:"#b42318"}}>비밀번호가 일치하지 않습니다.</Text>}
+    <Button active disabled={networkBusy||(register&&!passwordsMatch)} onPress={()=>connect()}>{register?'가입하고 시작':'로그인'}</Button>
     {!!googleModule&&!!googleClientId&&<Button disabled={networkBusy} onPress={()=>connect(true)}>Google로 로그인</Button>}
-    <Button disabled={networkBusy} onPress={()=>{setRegister(!register);setNotice('');}}>{register?'로그인으로':'회원가입'}</Button>
+    <Button disabled={networkBusy} onPress={()=>{setRegister(!register);setPasswordConfirmation('');setNotice('');}}>{register?'로그인으로':'회원가입'}</Button>
   </ScrollView></SafeAreaView>;
   if(guide) return <Guide onClose={closeGuide} busy={networkBusy} error={notice}/>;
   if (!loaded) return <SafeAreaView style={styles.root}><Text style={{ padding: 40 }}>스튜디오를 준비하고 있습니다…</Text></SafeAreaView>;
