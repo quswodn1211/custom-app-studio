@@ -47,7 +47,14 @@ export async function accounts(directory) {
     } else if (!user || !timingSafeEqual(key,Buffer.from(user.key,'hex'))) {
       fail(401,'이메일 또는 비밀번호를 확인해주세요.');
     }
-    const token=id+'.'+randomBytes(32).toString('hex');
+    return issue(user);
+  }
+  async function google(subject) {
+    const id=digest('google:'+subject);
+    return issue(users.get(id) || {id,guideSeen:false,sessions:[]});
+  }
+  async function issue(user) {
+    const token=user.id+'.'+randomBytes(32).toString('hex');
     const sessions=user.sessions.filter(s=>s.until>Date.now()).slice(-9);
     sessions.push({hash:digest(token),until:Date.now()+7*86400000});
     await save({...user,sessions});
@@ -62,5 +69,5 @@ export async function accounts(directory) {
     if (!user) fail(401,'다시 로그인해주세요.');
     await save(logout ? {...user,sessions:user.sessions.filter(s=>s.hash!==digest(token))} : {...user,guideSeen:true});
   }
-  return {limit,enter,session,update};
+  return {limit,enter,google,session,update};
 }

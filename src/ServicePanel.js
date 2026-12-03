@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react';
-import {Modal,View,Text,TextInput,Pressable,ScrollView,StyleSheet,Linking,Share,Platform} from 'react-native';
+import {Modal,View,Text,TextInput,Pressable,ScrollView,StyleSheet,Linking,Share} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {parseProject} from './model.mjs';
 import {makeRequestId} from './publishing.mjs';
@@ -9,7 +9,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(null),[qr,setQr]=useState(null);
   const [previewPage,setPreviewPage]=useState(screenId);
   const [events,setEvents]=useState([]);
-  const [prompt,setPrompt]=useState(''),[candidate,setCandidate]=useState(null),[confirmRefund,setConfirmRefund]=useState(null);
+  const [prompt,setPrompt]=useState(''),[candidate,setCandidate]=useState(null);
   const controller=useRef(null),lock=useRef(false),alive=useRef(true),request=useRef(null);
   const snapshot=useRef({project,revision,screenId,widgetId});
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;controller.current?.abort();};},[]);
@@ -47,16 +47,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
       {candidate&&<>{renderPreview(candidate.screens.find(s=>s.id===previewPage)||candidate.screens[0],action=>{if(action.type==='navigate')setPreviewPage(action.value);})}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
     </>}
     {mode.type==='wallet'&&wallet&&<>
-      <View style={s.row}>{wallet.packs.map(pack=><Button key={pack.id} disabled={busy||!wallet.enabled||(Platform.OS!=='web'&&wallet.mode==='live')} onPress={()=>run(async()=>{const o=await client.order(pack.id);await Linking.openURL(o.url);})}>{pack.credits} 크레딧 · {pack.amount.toLocaleString()}원</Button>)}</View>
-      {Platform.OS!=='web'&&wallet.mode==='live'&&<Text style={s.muted}>앱 결제 준비 중</Text>}
-      {!wallet.enabled&&<Text style={s.muted}>결제 준비 중</Text>}
       <Button disabled={busy} onPress={()=>run(refresh)}>잔액 새로고침</Button>
-      <Text style={s.heading}>충전 내역</Text>
-      {wallet.orders.map(o=><View key={o.id} style={s.card}><Text>{o.amount.toLocaleString()}원 · {o.credits} 크레딧 · {{paid:'결제 완료',pending:'확인 대기',canceled:'취소됨'}[o.status]||o.status}</Text><Text style={s.muted}>{new Date(o.createdAt).toLocaleString()}</Text>
-        <View style={s.row}><Button disabled={busy} onPress={()=>run(async()=>{await client.reconcile(o.id);await refresh();})}>결제 확인</Button>
-          {o.status==='paid'&&o.remaining===o.credits&&<Button disabled={busy} onPress={()=>setConfirmRefund(o.id)}>환불</Button>}</View>
-        {confirmRefund===o.id&&<View style={s.row}><Text>미사용 충전을 취소할까요?</Text><Button disabled={busy} onPress={()=>run(async()=>{await client.refund(o.id);setConfirmRefund(null);await refresh();})}>환불 확정</Button><Button onPress={()=>setConfirmRefund(null)}>돌아가기</Button></View>}
-      </View>)}
       <Text style={s.heading}>사용 내역</Text>{wallet.usage.map(j=><Text key={j.id} style={s.muted}>{new Date(j.createdAt).toLocaleString()} · {{done:'완료',pending:'처리 중',failed:'실패'}[j.status]} · {j.cost} 크레딧</Text>)}
     </>}
   </ScrollView></SafeAreaView></Modal>;

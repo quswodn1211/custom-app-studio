@@ -6,16 +6,19 @@ import * as ImagePicker from 'expo-image-picker';
 import { NavigationBar } from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { viewport } from './src/viewport.mjs';
-import { authenticate, publishingClient, makeRequestId } from './src/publishing.mjs';
+import { authenticateGoogle, authenticate, publishingClient, makeRequestId } from './src/publishing.mjs';
 import ServicePanel from './src/ServicePanel';
 import Guide from './src/Guide';
 import {TaskContext,TaskPreview,TaskControl} from './src/TaskPreview';
 import Dashboard from './src/Dashboard';
+import { requireOptionalNativeModule } from 'expo';
 import Constants from 'expo-constants';
 import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeScreen, parseProject, isSafeUrl } from './src/model.mjs';
 
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
 import { createHold } from './src/hold.mjs';
+const googleModule = Platform.OS==='android' && requireOptionalNativeModule('StudioGoogle');
+const googleClientId = Constants.expoConfig?.extra?.googleClientId;
 const repository = projectStore(AsyncStorage);
 const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률',stamp:'스탬프',menuOrder:'메뉴 주문' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
@@ -188,8 +191,6 @@ function Studio() {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState('불러오는 중');
   const [notice, setNotice] = useState('');
-  const [loginToken,setLoginToken]=useState('');
-  const [tokenMode,setTokenMode]=useState(false);
   const serverUrl=Constants.expoConfig?.extra?.serverUrl||'http://localhost:8787';
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
@@ -212,14 +213,16 @@ function Studio() {
     catch(e) { if(e.status===401 && connection){setDeletion(null);setConnection(null);setPublished({});setDashboardUpdated(null);setGuide(false);setFirstGuide(false);setHomeTab('saved');setRoute('home');setServicePanel(null);} setConnectionError(true); setNotice(e.message || '서버에 연결할 수 없습니다.'); }
     finally { networkLock.current=false; setNetworkBusy(false); }
   }
-  function connect(withToken=false) { serverAction(async()=>{
-    const session=withToken ? null : await authenticate(serverUrl,email,password,register);
-    const client=publishingClient(serverUrl,withToken?loginToken:session.token);
+  function connect(useGoogle=false) { serverAction(async()=>{
     let profile;
-    try {profile=session || await client.profile();}
-    catch(e){setNotice(e.message);return;}
+    if(useGoogle) {
+      const credential=await googleModule.signIn(googleClientId);
+      if(!credential)return;
+      profile=await authenticateGoogle(serverUrl,credential);
+    } else profile=await authenticate(serverUrl,email,password,register);
+    const client=publishingClient(serverUrl,profile.token);
     const result=await client.list();
-    setPassword('');setLoginToken('');setTokenMode(false);setRegister(false);
+    setPassword('');setRegister(false);
     setNotice('');setConnection(client);publishedList(result.apps);
     setFirstGuide(!profile.guideSeen);setGuide(!profile.guideSeen);
     setHomeTab('saved');
@@ -229,7 +232,7 @@ function Studio() {
     serverAction(async()=>{await connection.guide();setFirstGuide(false);setGuide(false);setNotice('');});
   }
   function logout() {
-    serverAction(async()=>{await connection.logout();setConnection(null);setPublished({});setDashboardUpdated(null);setHomeTab('saved');setEmail('');setLoginToken('');setNotice('');});
+    serverAction(async()=>{await connection.logout();setConnection(null);setPublished({});setDashboardUpdated(null);setHomeTab('saved');setEmail('');setNotice('');});
   }
   function refresh() { if(connection) serverAction(async()=>publishedList((await connection.list()).apps)); }
   function publishSaved(p) {
@@ -386,17 +389,15 @@ function Studio() {
       <Button danger disabled={project.screens.length === 1} onPress={() => { edit(p => removeScreen(p, screen.id)); setScreenId(null); select(null); }}>현재 화면 삭제</Button>
     </>}
   </ScrollView>;
-  const tokenField=<TextInput accessibilityLabel="사용자 로그인 토큰" placeholder="사용자 로그인 토큰" secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.input} value={loginToken} onChangeText={setLoginToken}/>;
   if(!connection) return <SafeAreaView style={styles.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.homeContent}>
     <Text style={styles.heading}>{register?'회원가입':'로그인'}</Text>
     <InlineNotice message={notice} dismiss={()=>setNotice('')}/>
-    {tokenMode?tokenField:<>
+
       <TextInput placeholder="이메일" accessibilityLabel="이메일" autoCapitalize="none" keyboardType="email-address" style={styles.input} value={email} onChangeText={setEmail}/>
       <TextInput placeholder={register?'비밀번호 (10자 이상)':'비밀번호'} accessibilityLabel="비밀번호" secureTextEntry style={styles.input} value={password} onChangeText={setPassword}/>
-    </>}
-    <Button active disabled={networkBusy} onPress={()=>connect(tokenMode)}>{register?'가입하고 시작':'로그인'}</Button>
-    <Button disabled={networkBusy} onPress={()=>{setTokenMode(!tokenMode);setRegister(false);setNotice('');}}>{tokenMode?'이메일로 로그인':'토큰으로 로그인'}</Button>
-    {!tokenMode&&<Button disabled={networkBusy} onPress={()=>{setRegister(!register);setNotice('');}}>{register?'로그인으로':'회원가입'}</Button>}
+    <Button active disabled={networkBusy} onPress={()=>connect()}>{register?'가입하고 시작':'로그인'}</Button>
+    {!!googleModule&&!!googleClientId&&<Button disabled={networkBusy} onPress={()=>connect(true)}>Google로 로그인</Button>}
+    <Button disabled={networkBusy} onPress={()=>{setRegister(!register);setNotice('');}}>{register?'로그인으로':'회원가입'}</Button>
   </ScrollView></SafeAreaView>;
   if(guide) return <Guide onClose={closeGuide} busy={networkBusy} error={notice}/>;
   if (!loaded) return <SafeAreaView style={styles.root}><Text style={{ padding: 40 }}>스튜디오를 준비하고 있습니다…</Text></SafeAreaView>;
@@ -405,7 +406,7 @@ function Studio() {
       <View style={styles.row}><Button onPress={()=>setServicePanel({type:'wallet'})}>AI 크레딧</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text><View style={{marginLeft:'auto'}}><Pressable accessibilityRole="button" accessibilityLabel="사용 가이드" hitSlop={8} onPress={()=>setGuide(true)}><Text style={styles.heading}>?</Text></Pressable></View></View>
 
-      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text>{tokenField}<Button disabled={networkBusy||!loginToken.trim()} onPress={()=>connect(true)}>토큰으로 로그인</Button><Button disabled={networkBusy} onPress={logout}>로그아웃</Button></View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
+      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text><Button disabled={networkBusy} onPress={logout}>로그아웃</Button></View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
       {!records.length && <View style={styles.empty}><Text style={styles.heading}>저장된 앱 없음</Text><Text style={styles.muted}></Text></View>}
       <View style={styles.appGrid}>{records.map(record => <View key={record.project.id} style={styles.appCard}>
         <View style={styles.appIcon}><Text style={{ fontSize: 26, color: '#6554e8' }}>{record.project.name.slice(0,1)}</Text></View>

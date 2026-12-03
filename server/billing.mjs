@@ -20,7 +20,7 @@ export function tossProvider({secret=process.env.TOSS_SECRET_KEY,clientKey=proce
     cancel:order=>call('/'+encodeURIComponent(order.paymentKey)+'/cancel',{cancelReason:'미사용 AI 크레딧 환불'},order.cancelKey)};
 }
 
-export async function createBilling({directory,provider=tossProvider(),packs=[{id:'starter',amount:1000,credits:10}],cost=1,now=Date.now}) {
+export async function createBilling({directory,provider=tossProvider(),packs=[{id:'starter',amount:1000,credits:10}],cost=1,trialCredits=10,now=Date.now}) {
   if(!Number.isSafeInteger(cost)||cost<1||!packs.length||packs.some(p=>!Number.isSafeInteger(p.amount)||p.amount<100||!Number.isSafeInteger(p.credits)||p.credits<1||typeof p.id!=='string'))throw new Error('Invalid credit pricing');
   await mkdir(directory,{recursive:true});
   const file=join(directory,'ledger-'+provider.mode+'.json');
@@ -50,7 +50,7 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
     provider,
     async grantTrial(owner) {
       if(provider.mode==='live' || Object.hasOwn(state.trials??{},owner)) return;
-      await transaction(s=>{s.trials??={};s.trials[owner]??=10;});
+      await transaction(s=>{s.trials??={};s.trials[owner]??=trialCredits;});
     },
     summary:owner=>({mode:provider.mode,enabled:provider.enabled,cost,packs,balance:available(state,owner),reviewRequired:blocked(state,owner),
       orders:Object.values(state.orders).filter(o=>o.owner===owner).map(({id,amount,credits,remaining,status,createdAt})=>({id,amount,credits,remaining,status,createdAt})).reverse(),

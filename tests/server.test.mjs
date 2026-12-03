@@ -20,7 +20,7 @@ async function invoke(server,path,{method='GET',headers={},body}={}) {
 }
 async function harness(t,options={}) {
   const dir=await mkdtemp(join(tmpdir(),'studio-server-'));
-  const server=await createAppServer({dataDir:dir,tokens:[A,B],publicBase:'http://localhost:8787',billingRequired:false,...options});
+  const server=await createAppServer({demo:false,dataDir:dir,tokens:[A,B],publicBase:'http://localhost:8787',billingRequired:false,...options});
   t.after(async()=>{assert.equal(join(tmpdir(),dir.split(/[\\/]/).pop()),dir);assert.ok(dir.split(/[\\/]/).pop().startsWith('studio-server-'));await rm(dir,{recursive:true,force:true});});
   const request=async(path,token=A,data,headers={})=>{
     const response=await invoke(server,path,{method:data===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json',...headers},body:data===undefined?undefined:JSON.stringify(data)});
@@ -63,7 +63,7 @@ test('per-app request allocation is enforced',async t=>{
 test('saved publication can be loaded by a fresh server instance',async t=>{
   const {request,dir}=await harness(t);
   const r=(await request('/v1/apps/publish',A,{project:initialProject()})).data;
-  const second=await createAppServer({dataDir:dir,tokens:[A]});
+  const second=await createAppServer({demo:false,dataDir:dir,tokens:[A]});
   const result=await invoke(second,'/v1/apps',{headers:{Authorization:'Bearer '+A}});
   assert.equal((await result.json()).apps[0].slug,r.slug);
 });
@@ -88,7 +88,7 @@ test('QR uses current domain and belongs to the authenticated owner',async t=>{
   const {request,dir}=await harness(t);const r=(await request('/v1/apps/publish',A,{project:initialProject()})).data;
   const first=await request('/v1/apps/'+r.id+'/qr');assert.equal(first.data.url,r.url);assert.ok(first.data.matrix.length>=21);
   assert.equal((await request('/v1/apps/'+r.id+'/qr',B)).status,404);
-  const second=await createAppServer({dataDir:dir,tokens:[A],publicBase:'https://apps.example.com'});
+  const second=await createAppServer({demo:false,dataDir:dir,tokens:[A],publicBase:'https://apps.example.com'});
   const response=await invoke(second,'/v1/apps/'+r.id+'/qr',{headers:{Authorization:'Bearer '+A}});const data=await response.json();
   assert.equal(data.url,'https://apps.example.com/a/'+r.slug);assert.notDeepEqual(data.matrix,first.data.matrix);
 });
@@ -108,7 +108,7 @@ test('credit checkout gates AI and replays paid generations without charging twi
 test('legacy URLs remain readable after hash migration and republishing',async t=>{
   const {request,dir}=await harness(t);const p=initialProject();const first=(await request('/v1/apps/publish',A,{project:p})).data;
   const file=join(dir,first.id+'.json'),old=JSON.parse(await readFile(file,'utf8'));old.slug='11111111-1111-4111-8111-111111111111';await writeFile(file,JSON.stringify(old));
-  const migrated=await createAppServer({dataDir:dir,tokens:[A]});
+  const migrated=await createAppServer({demo:false,dataDir:dir,tokens:[A]});
   const list=await invoke(migrated,'/v1/apps',{headers:{Authorization:'Bearer '+A}});const record=(await list.json()).apps[0];assert.match(record.slug,/^[a-f0-9]{64}$/);
   assert.equal((await invoke(migrated,'/v1/public/apps/'+old.slug)).status,200);
   p.name='Updated';await invoke(migrated,'/v1/apps/publish',{method:'POST',headers:{Authorization:'Bearer '+A},body:JSON.stringify({project:p})});
@@ -161,4 +161,20 @@ test('publication deletion checks owner and exact confirmation and removes publi
   assert.equal((await request(path,A,{confirmation:'삭제'})).status,200);
   assert.equal((await request('/v1/public/apps/'+app.slug,null)).status,404);
   assert.deepEqual((await request('/v1/apps',A)).data.apps,[]);
+});
+
+test('store demo limits credits, payments, manual tokens and publishing',async t=>{
+  const {request}=await harness(t,{demo:true,requestsPerMinute:1});
+  assert.equal((await request('/v1/apps',A)).status,401);
+  const login=await request('/v1/auth/register',null,{email:'demo@example.org',password:'testpassword'});
+  const session=login.data.token;
+  assert.equal((await request('/v1/billing',session)).data.balance,3);
+  assert.equal((await request('/v1/billing/orders',session,{})).status,403);
+  assert.equal((await request('/checkout/confirm',null,{})).status,403);
+  const project=initialProject(),published=await request('/v1/apps/publish',session,{project});
+  assert.equal(published.status,200);
+  assert.equal((await request('/v1/apps/publish',session,{project:{...project,id:'another'}})).status,409);
+  const route='/v1/public/apps/'+published.data.slug;
+  assert.equal((await request(route,null)).status,200);
+  assert.equal((await request(route+'/events',null)).status,429);
 });

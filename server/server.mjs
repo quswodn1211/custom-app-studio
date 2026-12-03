@@ -1,3 +1,4 @@
+import { googleSubject } from './google.mjs';
 import { accounts } from './accounts.mjs';
 import {eventService} from './events.mjs';
 import http from 'node:http';
@@ -8,7 +9,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseProject } from '../src/model.mjs';
 import { openAIGenerator, generationGate, validatePrompt } from './ai.mjs';
 import { openAIEditor } from './ai-edit.mjs';
-import { createBilling } from './billing.mjs';
+import { createBilling, tossProvider } from './billing.mjs';
 import { qrMatrix, qrPng } from './qr.mjs';
 import configuration from '../configuration.cjs';
 import {visitorCookie,recordVisit,analyticsSummary} from './analytics.mjs';
@@ -17,11 +18,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const hash = text => createHash('sha256').update(text).digest('hex');
 const same = (a,b) => { const x=Buffer.from(a), y=Buffer.from(b); return x.length===y.length && timingSafeEqual(x,y); };
 const MAX_BODY = 2 * 1024 * 1024;
-export async function createAppServer({ dataDir, tokens, publicBase = 'http://localhost:8787', allowedOrigins = [], requestsPerMinute = 120, aiGenerate = openAIGenerator(), aiEdit = openAIEditor(), billingOptions = {}, eventOptions, billingRequired = true }) {
+export async function createAppServer({ dataDir, demo = true, tokens = [], publicBase = 'http://localhost:8787', allowedOrigins = [], requestsPerMinute = 120, aiGenerate = openAIGenerator(), aiEdit = openAIEditor(), billingOptions = {}, eventOptions, billingRequired = true }) {
   const generate = generationGate(aiGenerate);
   const editAI = generationGate(aiEdit);
-  const billing = await createBilling({directory:join(dataDir,'billing'),...billingOptions});
-  if (!Array.isArray(tokens) || !tokens.length || tokens.some(t => typeof t !== 'string' || t.length < 32)) throw new Error('32자 이상의 관리 토큰이 필요합니다.');
+  const billing = await createBilling({directory:join(dataDir,'billing'),...billingOptions,...(demo?{provider:tossProvider({mode:'disabled'}),trialCredits:3,cost:1}:{})});
+  if (!demo && (!Array.isArray(tokens) || !tokens.length || tokens.some(t => typeof t !== 'string' || t.length < 32))) throw new Error('32자 이상의 관리 토큰이 필요합니다.');
   const base = new URL(publicBase);
   if(billing.provider.mode==='live'&&base.protocol!=='https:')throw new Error('Live payments require HTTPS');
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== '/') throw new Error('올바른 서버 기본 주소를 설정해주세요.');
@@ -51,12 +52,23 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   }
   const summary = r => ({ id:r.id, projectId:r.project.id, name:r.project.name, slug:r.slug,
     url:base.origin + '/a/' + r.slug, status:r.status, version:r.version, publishedAt:r.publishedAt,
-    hasEvents:r.project.screens.some(s=>s.widgets.some(w=>['stamp','menuOrder'].includes(w.type))),stats:analyticsSummary(r), allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute } });
+    hasEvents:r.project.screens.some(s=>s.widgets.some(w=>['stamp','menuOrder'].includes(w.type))),stats:analyticsSummary(r), allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute:demo?Math.min(30,requestsPerMinute):requestsPerMinute } });
   function send(res, code, data) { const body=JSON.stringify(data); res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(body); }
   async function body(req) {
     const chunks=[]; let size=0;
     for await (const chunk of req.iterator({destroyOnReturn:false})) { size+=chunk.length; if(size>MAX_BODY) { req.resume(); const e=new Error('앱 크기가 2 MB를 초과했습니다.'); e.status=413; throw e; } chunks.push(chunk); }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { const e=new Error('JSON 형식이 올바르지 않습니다.'); e.status=400; throw e; }
+  }
+  function allowPublic(r,res){
+    const key=demo?r.owner:r.id, now=Date.now();
+    let window=windows.get(key);
+    if(!window || now-window.start>=60000){
+      window={start:now,count:0};windows.set(key,window);
+    }
+    if(++window.count<=(demo?Math.min(30,requestsPerMinute):requestsPerMinute))return true;
+    res.setHeader('Retry-After',String(Math.ceil((window.start+60000-now)/1000)));
+    send(res,429,{error:'접속이 많습니다. 잠시 후 다시 시도해주세요.'});
+    return false;
   }
   const server = http.createServer(async (req,res) => {
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -68,6 +80,14 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
     let path;
     try { path=new URL(req.url,'http://localhost').pathname; } catch { send(res,400,{error:'잘못된 주소입니다.'}); return; }
     try {
+      if(demo && (path.startsWith('/checkout') || path.startsWith('/v1/billing/orders') || path==='/billing/webhook')){
+        send(res,403,{error:'데모에서는 추가 결제를 이용할 수 없습니다.'});return;
+      }
+      if(req.method==='POST' && path==='/v1/auth/google'){
+        auth.limit(req.socket.remoteAddress);
+        const subject=await googleSubject((await body(req))?.idToken);
+        send(res,200,await serial(()=>auth.google(subject)));return;
+      }
       if(req.method==='GET' && path==='/health') { send(res,200,{ok:true}); return; }
       if(req.method==='POST'&&path==='/billing/webhook'){
         const input=await body(req);
@@ -101,9 +121,10 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       }
       const eventMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64})\/events$/);
       if(eventMatch && ['GET','POST'].includes(req.method)){
-        const submission=req.method==='POST'?await body(req):null;
         const record=[...records.values()].find(r=>r.slug===eventMatch[1]&&r.status==='running');
         if(!record){send(res,404,{error:'게시 중인 앱을 찾을 수 없습니다.'});return;}
+        if(demo&&!allowPublic(record,res))return;
+        const submission=req.method==='POST'?await body(req):null;
         const visitor=visitorCookie(req.headers,base.protocol==='https:');
         if(visitor.cookie)res.setHeader('Set-Cookie',visitor.cookie);
         if(req.method==='GET')send(res,200,{events:events.list(record.id,visitor.id)});
@@ -116,9 +137,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         await serial(async () => {
           const r=[...records.values()].find(r=>r.slug===publicMatch[1]||r.legacySlug===publicMatch[1]);
           if(!r || r.status!=='running') { send(res,404,{error:'현재 실행 중인 앱이 아닙니다.'}); return; }
-          const now=Date.now(); let win=windows.get(r.id);
-          if(!win || now-win.start>=60000) { win={start:now,count:0}; windows.set(r.id,win); }
-          if(++win.count>requestsPerMinute) { res.setHeader('Retry-After','60'); send(res,429,{error:'접속이 많습니다. 잠시 후 다시 시도해주세요.'}); return; }
+          if(!allowPublic(r,res))return;
           const payload={project:r.project,version:r.version};
           const bytes=Buffer.byteLength(JSON.stringify(payload));
           const visitor=visitorCookie(req.headers,base.protocol==='https:');
@@ -140,9 +159,9 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       }
       const user=auth.session(supplied);
       if(req.method==='GET' && path==='/v1/auth/me') {
-        send(res,user?200:401,user?{guideSeen:user.guideSeen}:{error:'사용자 로그인 토큰을 확인해주세요.'}); return;
+        send(res,user?200:401,user?{guideSeen:user.guideSeen}:{error:'다시 로그인해주세요.'}); return;
       }
-      const token=user ? null : tokens.find(t=>same(t,supplied));
+      const token=user || demo ? null : tokens.find(t=>same(t,supplied));
       if(!user && !token) { send(res,401,{error:'다시 로그인해주세요.'}); return; }
       const owner=user?.id || hash(token);
       if(user && (path==='/v1/billing' || path.startsWith('/v1/ai/'))) await billing.grantTrial(owner);
@@ -184,7 +203,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         const digest=hash(JSON.stringify(project)), id=hash(owner+':'+project.id);
         await serial(async () => {
           const old=records.get(id);
-          if(!old && [...records.values()].filter(r=>r.owner===owner).length>=50) { send(res,409,{error:'앱은 최대 50개까지 게시할 수 있습니다.'}); return; }
+          if(!old && [...records.values()].filter(r=>r.owner===owner).length>=(demo?1:50)) { send(res,409,{error:demo?'데모에서는 계정당 앱 1개를 게시할 수 있습니다.':'앱은 최대 50개까지 게시할 수 있습니다.'}); return; }
           if(old?.digest===digest && old.status==='running') { send(res,200,summary(old)); return; }
           const r={ ...old,id,owner,project,digest,slug:old?.slug || hash('app:'+id),status:'running',
             version:(old?.version || 0)+(old?.digest===digest?0:1),publishedAt:new Date().toISOString(),
@@ -226,7 +245,7 @@ if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url))
   const configFile=resolve(process.env.SERVER_CONFIG || join(here,'config.local.json'));
   const config=JSON.parse(await readFile(configFile,'utf8'));
   const host=process.env.HOST || config.host || '127.0.0.1', port=Number(process.env.PORT || config.port || 8787);
-  const server=await createAppServer({dataDir,tokens:config.tokens,publicBase:process.env.APP_DOMAIN?configuration.domainOrigin(process.env.APP_DOMAIN):(process.env.PUBLIC_BASE_URL || config.publicBase),
+  const server=await createAppServer({dataDir,publicBase:process.env.APP_DOMAIN?configuration.domainOrigin(process.env.APP_DOMAIN):(process.env.PUBLIC_BASE_URL || config.publicBase),
     allowedOrigins:config.allowedOrigins || [],billingOptions:{...(config.creditPacks?{packs:config.creditPacks}:{}),...(config.aiCreditCost?{cost:config.aiCreditCost}:{})}});
   server.listen(port,host,()=>console.log('App server listening on '+host+':'+port));
 }

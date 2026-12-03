@@ -16,7 +16,7 @@ function client(base, token) {
       return data;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort',abort); }
   }
-  return { authenticate:(email,password,register)=>request('/v1/auth/'+(register?'register':'login'),{email,password}),
+  return { google:idToken=>request('/v1/auth/google',{idToken}), authenticate:(email,password,register)=>request('/v1/auth/'+(register?'register':'login'),{email,password}),
     profile:()=>request('/v1/auth/me'), guide:()=>request('/v1/auth/guide',{}), logout:()=>request('/v1/auth/logout',{}), list:()=>request('/v1/apps'), publish:project=>request('/v1/apps/publish',{project}),
     generate:(name,prompt,signal,requestId)=>request('/v1/ai/generate',{name,prompt,requestId:requestId||makeRequestId()},signal,75000),
     edit:(project,prompt,screenId,widgetId,signal,requestId)=>request('/v1/ai/edit',{project,prompt,screenId,widgetId,requestId:requestId||makeRequestId()},signal,75000),
@@ -36,3 +36,5 @@ export function publishingClient(base,token) {
   return client(base,token);
 }
 export function authenticate(base,email,password,register) { return client(base,'').authenticate(email,password,register); }
+
+export function authenticateGoogle(base,idToken){return client(base,'').google(idToken);}
