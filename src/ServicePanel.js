@@ -10,10 +10,16 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
   const [prompt,setPrompt]=useState(''),[candidate,setCandidate]=useState(null),[confirmRefund,setConfirmRefund]=useState(null);
   const controller=useRef(null),lock=useRef(false),alive=useRef(true),request=useRef(null);
   const snapshot=useRef({project,revision,screenId,widgetId});
-  useEffect(()=>()=>{alive.current=false;controller.current?.abort();},[]);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;controller.current?.abort();};},[]);
   async function run(fn){if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await fn();}catch(e){if(alive.current)setError(e.message||'요청에 실패했습니다.');}finally{lock.current=false;if(alive.current)setBusy(false);}}
   const refresh=async()=>{const value=await client.billing();if(alive.current)setWallet(value);};
-  useEffect(()=>{if(!client){setError('홈에서 서버에 연결해주세요.');return;}run(async()=>{if(mode.type==='qr'){const value=await client.qr(mode.id);if(alive.current)setQr(value);}else await refresh();});},[]);
+  useEffect(()=>{
+    if(!client||mode.type!=='ai')return;
+    let current=true;
+    client.billing().then(value=>{if(current)setWallet(previous=>previous??value);}).catch(()=>{});
+    return ()=>{current=false;};
+  },[client,mode.type]);
+  useEffect(()=>{if(!client){setError('홈에서 서버에 연결해주세요.');return;}if(mode.type==='ai')return;run(async()=>{if(mode.type==='qr'){const value=await client.qr(mode.id);if(alive.current)setQr(value);}else await refresh();});},[]);
   async function generate(){await run(async()=>{
     const source=snapshot.current;if(!request.current)request.current=makeRequestId();
     controller.current=new AbortController();
