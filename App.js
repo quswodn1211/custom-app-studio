@@ -9,6 +9,7 @@ import { viewport } from './src/viewport.mjs';
 import { authenticate, publishingClient, makeRequestId } from './src/publishing.mjs';
 import ServicePanel from './src/ServicePanel';
 import Guide from './src/Guide';
+import {TaskContext,TaskPreview,TaskControl} from './src/TaskPreview';
 import Dashboard from './src/Dashboard';
 import Constants from 'expo-constants';
 import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeScreen, parseProject, isSafeUrl } from './src/model.mjs';
@@ -16,7 +17,7 @@ import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeSc
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
 import { createHold } from './src/hold.mjs';
 const repository = projectStore(AsyncStorage);
-const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스' };
+const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
 function Button({ children, onPress, active, disabled, danger }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
@@ -48,6 +49,8 @@ function Palette({ label, value, onChange }) {
     onEndEditing={e => { if (/^#[0-9a-f]{6}$/i.test(e.nativeEvent.text)) onChange(e.nativeEvent.text); }} /></View>;
 }
 function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale = scale, onSelect, onMove, onAction, onInspect }) {
+  const tasks=React.useContext(TaskContext);
+  const control=['input','taskList','completedList'].includes(item.type);
   const current = useRef({ item, scale, onMove, onSelect, onInspect });
   current.current = { item, scale, onMove, onSelect, onInspect };
   const hold = useRef(null);
@@ -75,7 +78,7 @@ function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale 
   })).current;
   const content = <View style={{ flex: 1, overflow: 'hidden', borderRadius: item.radius * textScale,
     backgroundColor: item.background, justifyContent: 'center', alignItems: item.type === 'text' ? 'flex-start' : 'center' }}>
-    {item.type === 'image' ? item.uri ? <Image accessibilityLabel={item.text || '사용자 이미지'} source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+    {control && !editing ? <TaskControl item={item} scale={textScale}/> : item.type === 'image' ? item.uri ? <Image accessibilityLabel={item.text || '사용자 이미지'} source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
       : <View style={{ alignItems: 'center', gap: 8 }}><Text style={{ fontSize: 32 * textScale, color: '#8c7fce' }}>▧</Text><Text style={{ color: '#8c7fce', fontSize: 13 * textScale }}>이미지를 선택하세요</Text></View>
       : item.type !== 'box' && <Text style={{ color: item.color, fontSize: item.fontSize * textScale, paddingHorizontal: 8 * scale,
         fontWeight: item.type === 'button' ? '700' : '500' }}>{item.text}</Text>}
@@ -86,8 +89,8 @@ function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale 
     accessibilityActions={editing ? [{ name: 'activate', label: '속성 편집' }] : undefined}
     onAccessibilityAction={() => editing && onInspect(item.id)} style={{ position: 'absolute', left: item.x * scale, top: item.y * scaleY,
     width: item.width * scale, height: item.height * scaleY, borderWidth: selected && editing ? 2 : 0, borderColor: '#6554e8' }}>
-    {editing ? content : <Pressable accessibilityRole={item.action.type !== 'none' ? 'button' : undefined}
-      onPress={() => onAction(item.action)} style={{ flex: 1 }}>{content}</Pressable>}
+    {editing || control ? content : <Pressable accessibilityRole={item.action.type !== 'none' ? 'button' : undefined}
+      onPress={() => item.action.type==='addTask'?tasks?.add():onAction(item.action)} style={{ flex: 1 }}>{content}</Pressable>}
     {selected && editing && <View {...resize.panHandlers} accessibilityLabel="크기 조절 핸들" style={styles.handle} />}
   </View>;
 }
@@ -131,7 +134,8 @@ function Studio() {
     setAiBusy(true);setAiCandidate(null);setNotice('');setAiMessage('');
     try {
       if(!aiId.current)aiId.current=makeRequestId();
-      const result=await connection.generate(newName,aiPrompt,controller.signal,aiId.current);
+      const title=newName.trim() || aiPrompt.trim().replace(/\s*(?:만들어\s*(?:줘|주세요)|생성해\s*(?:줘|주세요))[.!?]?$/,'').trim() || '새 앱';
+      const result=await connection.generate(title,aiPrompt,controller.signal,aiId.current);
       const candidate=parseProject(JSON.stringify(result.project));
       if(seq===aiSequence.current&&!controller.signal.aborted){setAiCandidate(candidate);setAiScreen(candidate.screens[0].id);aiId.current=null;setAiCreditInfo(info=>info?{...info,balance:result.balance}:info);}
     } catch(e){if(seq===aiSequence.current&&!controller.signal.aborted){if(e.status&&e.status!==409)aiId.current=null;setNotice(e.message||'생성에 실패했습니다.');}}
@@ -304,7 +308,7 @@ function Studio() {
     <Text style={styles.eyebrow}>BUILD YOUR IDEA</Text><Text style={styles.heading}>위젯 라이브러리</Text>
 
     <View style={styles.grid}>{Object.entries(names).map(([type, name]) => <Pressable key={type} onPress={() => add(type)} style={styles.widgetCard}>
-      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□' })[type]}</Text>
+      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□',input:'✎',taskList:'☷',completedList:'☑' })[type]}</Text>
       <Text style={styles.buttonText}>{name} +</Text></Pressable>)}</View>
     <Text style={styles.section}>화면</Text>
     {project.screens.map((s, i) => <Button key={s.id} active={s.id === screen.id} onPress={() => { setScreenId(s.id); select(null); }}>{`${i + 1}. ${s.name}`}</Button>)}
@@ -335,12 +339,12 @@ function Studio() {
       {selected.type === 'image' && <><Button onPress={pickImage}>기기에서 이미지 선택</Button>
         <Button onPress={() => patchWidget(selected.id, { uri: '' })}>이미지 제거</Button></>}
       {['button','image'].includes(selected.type) && <><Text style={styles.section}>탭했을 때</Text>
-        {Object.entries({ none: '동작 없음', navigate: '화면 이동', message: '메시지 표시', url: '웹 링크 열기' }).map(([type,label]) =>
+        {Object.entries({ none: '동작 없음', navigate: '화면 이동', message: '메시지 표시', url: '웹 링크 열기', addTask:'입력값을 목록에 추가' }).map(([type,label]) =>
           <Button key={type} active={selected.action.type === type} onPress={() => patchWidget(selected.id, { action: { type,
             value: type === 'navigate' ? project.screens[0].id : '' } })}>{label}</Button>)}
         {selected.action.type === 'navigate' ? project.screens.map(s => <Button key={s.id} active={selected.action.value === s.id}
           onPress={() => patchWidget(selected.id, { action: { type: 'navigate', value: s.id } })}>{`→ ${s.name}`}</Button>)
-          : selected.action.type !== 'none' && <Field label={selected.action.type === 'url' ? 'http(s) 주소' : '메시지 내용'} value={selected.action.value}
+          : !['none','addTask'].includes(selected.action.type) && <Field label={selected.action.type === 'url' ? 'http(s) 주소' : '메시지 내용'} value={selected.action.value}
             onChange={value => patchWidget(selected.id, { action: { ...selected.action, value } })} />}</>}
       <Text style={styles.section}>편집</Text><View style={styles.row}>
         <Button onPress={() => { const copy = fit({ ...selected, id: uid(), x: selected.x + 12, y: selected.y + 12 }); patchScreen({ widgets: [...screen.widgets, copy] }); select(copy.id); }}>복제</Button>
@@ -422,15 +426,15 @@ function Studio() {
     {servicePanel&&<ServicePanel mode={servicePanel} client={connection} project={project} screenId={screen.id} widgetId={selectedId} revision={revision.current} onClose={()=>setServicePanel(null)}
       onApply={(candidate,version)=>{if(revision.current!==version){setNotice('편집 내용이 변경되어 적용하지 않았습니다.');return;}const before=project;edit(candidate);setAiUndo({project:before,after:revision.current});select(null);}}
       renderPreview={candidate=><View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).background,overflow:'hidden'}}>
-        {(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={()=>{}} />)}
+        <TaskPreview>{(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={()=>{}} />)}</TaskPreview>
       </View>}/>} 
     <Modal visible={preview && route === 'editor'} presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => notice ? setNotice('') : setPreview(false)}>
       <View style={{ flex: 1, backgroundColor: screen.background, overflow: 'hidden' }} onLayout={e => {
         const { width, height } = e.nativeEvent.layout; setPreviewSize({ width, height });
       }}>
         <StatusBar hidden /><NavigationBar hidden />
-        {screen.widgets.map(w => <WidgetView key={screen.id + w.id} item={w} selected={false} editing={false}
-          scale={previewScale.x} scaleY={previewScale.y} textScale={previewScale.text} onAction={act} />)}
+        <TaskPreview key={project.id} storageKey={'studio.tasks.'+project.id}>{screen.widgets.map(w => <WidgetView key={screen.id + w.id} item={w} selected={false} editing={false}
+          scale={previewScale.x} scaleY={previewScale.y} textScale={previewScale.text} onAction={act} />)}</TaskPreview>
         <Pressable accessibilityRole="button" accessibilityLabel="미리보기 종료" onPress={() => setPreview(false)}
           hitSlop={10} style={[styles.previewExit, { top: Math.max(10, insets.top), right: Math.max(10, insets.right) }]}><Text style={{ color: '#fff', fontSize: 20 }}>×</Text></Pressable>
         {!!notice && <View style={styles.previewNotice}><View style={styles.dialog}><Text style={styles.heading}>알림</Text><Text style={{ marginVertical: 16 }}>{notice}</Text><Button onPress={() => setNotice('')}>확인</Button></View></View>}
@@ -454,16 +458,16 @@ function Studio() {
           {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance} · 생성 완료 시 {aiCreditInfo.cost} 크레딧</Text>}
           <TextInput accessibilityLabel="만들 앱 요청" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={setAiPrompt}
             style={[styles.input,{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
-          <View style={styles.row}><Button active disabled={aiBusy||!newName.trim()||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>
+          <View style={styles.row}><Button active disabled={aiBusy||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>
             {aiBusy&&<><Text style={styles.muted}>생성 중…</Text><Button onPress={cancelAI}>생성 취소</Button></>}</View>
           {aiCurrent&&<><View style={styles.row}>{aiCandidate.screens.map(screen=><Button key={screen.id} active={screen.id===aiCurrent.id} onPress={()=>setAiScreen(screen.id)}>{screen.name}</Button>)}</View>
             <View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:aiCurrent.background,overflow:'hidden',marginVertical:16}}>
-              {aiCurrent.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={aiAct} />)}
+              <TaskPreview key={aiCandidate.id}>{aiCurrent.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={aiAct} />)}</TaskPreview>
             </View><InlineNotice message={aiMessage} dismiss={()=>setAiMessage('')} /></>}
         </>}
         <Button active={template === 'import'} onPress={() => setTemplate('import')}>기존 백업 가져오기</Button>
         {template === 'import' && <><TextInput accessibilityLabel="가져올 JSON" multiline value={importText} onChangeText={setImportText} style={[styles.input, { minHeight: 160, textAlignVertical: 'top', marginVertical: 12 }]} /></>}
-        <View style={styles.row}><Button disabled={saving} onPress={() => setCreating(false)}>취소</Button><Button active disabled={saving || aiBusy || !newName.trim() || (template==='ai'&&!aiCandidate)} onPress={create}>{saving ? '저장 중…' : template==='ai' ? '새 앱으로 저장' : '앱 만들기'}</Button></View>
+        <View style={styles.row}><Button disabled={saving} onPress={() => setCreating(false)}>취소</Button><Button active disabled={saving || aiBusy || (template==='ai' ? !aiCandidate : !newName.trim())} onPress={create}>{saving ? '저장 중…' : template==='ai' ? '새 앱으로 저장' : '앱 만들기'}</Button></View>
       </ScrollView></SafeAreaView>
     </Modal>
     <Modal visible={leave} transparent animationType="fade" onRequestClose={() => { if (!saving) setLeave(false); }}><View style={styles.overlay}><View style={styles.dialog}>

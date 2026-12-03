@@ -1,14 +1,15 @@
 import { providerError } from './provider-error.mjs';
-import { parseProject, uid } from '../src/model.mjs';
+import {ensureTaskFlow,taskScreen} from './task-plan.mjs';
+import { parseProject, uid, TYPES, ACTIONS } from '../src/model.mjs';
 
 const object = properties => ({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
 const string = {type:'string'};
 const number = {type:'number'};
-export const blueprintSchema = object({screens:{type:'array',items:object({
+export const blueprintSchema = object({capability:{type:'string',enum:['presentation','taskCollection']},screens:{type:'array',items:object({
   key:string,name:string,background:string,widgets:{type:'array',items:object({
-    type:{type:'string',enum:['text','button','image','box']},text:string,
+    type:{type:'string',enum:TYPES},text:string,
     x:number,y:number,width:number,height:number,fontSize:number,radius:number,color:string,background:string,
-    action:object({type:{type:'string',enum:['none','navigate','message','url']},value:string})
+    action:object({type:{type:'string',enum:ACTIONS},value:string})
   })}
 })}});
 const error=(message,status=502)=>Object.assign(new Error(message),{status});
@@ -46,7 +47,7 @@ export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process
       response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',signal,
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify({model,store:false,max_output_tokens:7000,
-          instructions:'Create a Korean no-code mobile app blueprint. Return only the requested schema. Canvas 360x640. 1-5 screens, at most 30 widgets each. All widgets inside canvas; width/height >=24, fontSize 8-72, radius 0-100. Colors six-digit hex. Screen keys unique; navigate actions reference keys. Use text, button, image placeholder, box only. No code, APIs, forms, authentication, external resources or server operations. Do not claim unsupported features work. Prefer concise UI labels. Use none with empty value when no action. Only use http(s) URLs explicitly requested by the user. Do not include tutorial or usage explanations.',
+          instructions:'Plan the requested Korean mobile app, then build its functional screens. Select taskCollection for a to-do list, checklist, shopping list, or similar entry tracking app. All screens share one local collection. For taskCollection put input, button with addTask action, and taskList on the home screen. taskList rows toggle completion and delete automatically. completedList shows only completed rows. Return only the requested schema. Canvas 360x640. 1-5 screens, at most 30 widgets each. All widgets inside canvas; width/height >=24, fontSize 8-72, radius 0-100. Colors six-digit hex. Screen keys unique; navigate actions reference keys. Available widget types: text, button, image, box, input, taskList, completedList. Available actions: none, addTask, navigate, message, url. No external code, APIs or authentication. Do not claim unsupported features work. Prefer concise UI labels. Use none with empty value when no action. Only use http(s) URLs explicitly requested by the user. Do not include tutorial or usage explanations.',
           input:JSON.stringify({name:name.trim(),request:prompt.trim()}),
           text:{format:{type:'json_schema',name:'app_blueprint',strict:true,schema:blueprintSchema}}})});
     } catch(e) { if(signal?.aborted) throw error('생성이 취소되었거나 시간이 초과되었습니다.',504); throw error('AI 서비스에 연결하지 못했습니다.'); }
@@ -58,6 +59,12 @@ export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process
     const text=parts.filter(p=>p.type==='output_text').map(p=>p.text).join('');
     if(!text||text.length>200000) throw error('AI 응답 형식이 올바르지 않습니다.');
     let blueprint;try{blueprint=JSON.parse(text);}catch{throw error('AI 응답 형식이 올바르지 않습니다.');}
+    if(blueprint?.capability==='taskCollection'){
+      let project;
+      try{project=blueprintToProject(blueprint,name);}
+      catch{project={schemaVersion:1,id:uid(),name:name.trim(),screens:[taskScreen(name.trim())]};}
+      return parseProject(JSON.stringify(ensureTaskFlow(project)));
+    }
     return blueprintToProject(blueprint,name);
   };
 }
