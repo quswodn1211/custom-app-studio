@@ -1,3 +1,4 @@
+import { providerError } from './provider-error.mjs';
 import { parseProject, uid } from '../src/model.mjs';
 
 const object = properties => ({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
@@ -49,7 +50,7 @@ export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process
           input:JSON.stringify({name:name.trim(),request:prompt.trim()}),
           text:{format:{type:'json_schema',name:'app_blueprint',strict:true,schema:blueprintSchema}}})});
     } catch(e) { if(signal?.aborted) throw error('생성이 취소되었거나 시간이 초과되었습니다.',504); throw error('AI 서비스에 연결하지 못했습니다.'); }
-    if(!response.ok) throw error(response.status===429?'AI 사용량 한도에 도달했습니다.':'AI 서비스 요청에 실패했습니다.',response.status===429?429:502);
+    if(!response.ok) throw await providerError(response);
     const data=await response.json();
     if(data.status!=='completed') throw error('AI 생성이 완료되지 않았습니다. 다시 시도해주세요.');
     const parts=(data.output||[]).flatMap(x=>x.content||[]);
