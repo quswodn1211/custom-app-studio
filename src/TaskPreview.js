@@ -5,8 +5,10 @@ import {uid} from './model.mjs';
 
 export const TaskContext=createContext(null);
 let pending=Promise.resolve();
-export function TaskPreview({storageKey,children}) {
+export function TaskPreview({storageKey,children,shopping=false}) {
   const [draft,setDraft]=useState('');
+  const [category,setCategory]=useState('');
+  const [quantity,setQuantity]=useState('');
   const [rows,setRows]=useState([]);
   const [ready,setReady]=useState(!storageKey);
   const [error,setError]=useState('');
@@ -23,20 +25,30 @@ export function TaskPreview({storageKey,children}) {
     latest.current=next;setRows(next);
     if(storageKey)pending=pending.then(()=>AsyncStorage.setItem(storageKey,JSON.stringify(next))).catch(()=>setError('목록을 저장할 수 없습니다.'));
   }
-  function add(){if(ready&&draft.trim()){update([...latest.current,{id:uid(),text:draft.trim(),done:false}]);setDraft('');}}
+  function add(){
+    if(!ready||!draft.trim())return;
+    if(quantity && !/^[1-9]\d{0,3}$/.test(quantity)){setError('수량은 1~9999로 입력하세요.');return;}
+    update([...latest.current,{id:uid(),text:draft.trim(),done:false,category:category.trim(),quantity:quantity||(shopping?'1':undefined)}]);
+    setDraft('');setQuantity('');setError('');
+  }
   const toggle=id=>update(latest.current.map(r=>r.id===id?{...r,done:!r.done}:r));
   const remove=id=>update(latest.current.filter(r=>r.id!==id));
-  return <TaskContext.Provider value={{draft,setDraft,rows,add,toggle,remove,ready}}>{children}{!!error&&<Text accessibilityRole="alert">{error}</Text>}</TaskContext.Provider>;
+  return <TaskContext.Provider value={{draft,setDraft,category,setCategory,quantity,setQuantity,rows,add,toggle,remove,ready}}>{children}{!!error&&<Text accessibilityRole="alert">{error}</Text>}</TaskContext.Provider>;
 }
 export function TaskControl({item,scale}) {
   const state=useContext(TaskContext);
   const style={fontSize:item.fontSize*scale,color:item.color};
   if(!state)return <Text style={style}>{item.text}</Text>;
+  if(item.type==='progress')return <Text style={style}>{state.rows.filter(r=>r.done).length}/{state.rows.length} {item.text||'완료'}</Text>;
+  if(item.type==='quantity'||item.type==='category'){
+    const number=item.type==='quantity';
+    return <TextInput style={[style,{width:'100%',paddingHorizontal:8}]} accessibilityLabel={item.text||item.type} placeholder={number?(item.text||'수량')+' (기본 1)':item.text} keyboardType={number?'number-pad':'default'} maxLength={number?4:32} value={number?state.quantity:state.category} onChangeText={number?state.setQuantity:state.setCategory}/>;
+  }
   if(item.type==='input')return <TextInput style={[style,{width:'100%',paddingHorizontal:8}]} accessibilityLabel={item.text||'항목 입력'} placeholder={item.text} value={state.draft} editable={state.ready} maxLength={240} onChangeText={state.setDraft} onSubmitEditing={state.add}/>;
-  const rows=state.rows.filter(r=>item.type!=='completedList'||r.done);
-  return <ScrollView keyboardShouldPersistTaps="handled" style={{width:'100%'}}>{!rows.length&&<Text style={style}>{item.text}</Text>}{rows.map(r=><View key={r.id} style={{flexDirection:'row',alignItems:'center',padding:6}}>
-    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:r.done}} style={{flex:1}} onPress={()=>state.toggle(r.id)}><Text style={style}>{r.done?'☑':'☐'} {r.text}</Text></Pressable>
+  const rows=state.rows.filter(r=>item.type!=='completedList'||r.done).sort((a,b)=>(a.category||'').localeCompare(b.category||''));
+  return <ScrollView keyboardShouldPersistTaps="handled" style={{width:'100%'}}>{!rows.length&&<Text style={style}>{item.text}</Text>}{rows.map((r,i)=><View key={r.id}>{r.category&&r.category!==rows[i-1]?.category?<Text style={style}>{r.category}</Text>:null}<View style={{flexDirection:'row',alignItems:'center',padding:6}}>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:r.done}} style={{flex:1}} onPress={()=>state.toggle(r.id)}><Text style={style}>{r.done?'☑':'☐'} {r.text}{r.quantity?' × '+r.quantity:''}</Text></Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={r.text+' 삭제'} onPress={()=>state.remove(r.id)}><Text style={style}>삭제</Text></Pressable>
-  </View>)}</ScrollView>;
+  </View></View>)}</ScrollView>;
 }
 

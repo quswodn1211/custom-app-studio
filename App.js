@@ -17,7 +17,7 @@ import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeSc
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
 import { createHold } from './src/hold.mjs';
 const repository = projectStore(AsyncStorage);
-const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록' };
+const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
 function Button({ children, onPress, active, disabled, danger }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
@@ -50,7 +50,7 @@ function Palette({ label, value, onChange }) {
 }
 function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale = scale, onSelect, onMove, onAction, onInspect }) {
   const tasks=React.useContext(TaskContext);
-  const control=['input','taskList','completedList'].includes(item.type);
+  const control=['input','taskList','completedList','quantity','category','progress'].includes(item.type);
   const current = useRef({ item, scale, onMove, onSelect, onInspect });
   current.current = { item, scale, onMove, onSelect, onInspect };
   const hold = useRef(null);
@@ -308,7 +308,7 @@ function Studio() {
     <Text style={styles.eyebrow}>BUILD YOUR IDEA</Text><Text style={styles.heading}>위젯 라이브러리</Text>
 
     <View style={styles.grid}>{Object.entries(names).map(([type, name]) => <Pressable key={type} onPress={() => add(type)} style={styles.widgetCard}>
-      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□',input:'✎',taskList:'☷',completedList:'☑' })[type]}</Text>
+      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□',input:'✎',taskList:'☷',completedList:'☑',quantity:'#',category:'≡',progress:'%' })[type]}</Text>
       <Text style={styles.buttonText}>{name} +</Text></Pressable>)}</View>
     <Text style={styles.section}>화면</Text>
     {project.screens.map((s, i) => <Button key={s.id} active={s.id === screen.id} onPress={() => { setScreenId(s.id); select(null); }}>{`${i + 1}. ${s.name}`}</Button>)}
@@ -426,14 +426,14 @@ function Studio() {
     {servicePanel&&<ServicePanel mode={servicePanel} client={connection} project={project} screenId={screen.id} widgetId={selectedId} revision={revision.current} onClose={()=>setServicePanel(null)}
       onApply={(candidate,version)=>{if(revision.current!==version){setNotice('편집 내용이 변경되어 적용하지 않았습니다.');return;}const before=project;edit(candidate);setAiUndo({project:before,after:revision.current});select(null);}}
       renderPreview={candidate=><View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).background,overflow:'hidden'}}>
-        <TaskPreview>{(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={()=>{}} />)}</TaskPreview>
+        <TaskPreview shopping={(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.some(w=>w.type==='quantity')}>{(candidate.screens.find(s=>s.id===screen.id)||candidate.screens[0]).widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={()=>{}} />)}</TaskPreview>
       </View>}/>} 
     <Modal visible={preview && route === 'editor'} presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => notice ? setNotice('') : setPreview(false)}>
       <View style={{ flex: 1, backgroundColor: screen.background, overflow: 'hidden' }} onLayout={e => {
         const { width, height } = e.nativeEvent.layout; setPreviewSize({ width, height });
       }}>
         <StatusBar hidden /><NavigationBar hidden />
-        <TaskPreview key={project.id} storageKey={'studio.tasks.'+project.id}>{screen.widgets.map(w => <WidgetView key={screen.id + w.id} item={w} selected={false} editing={false}
+        <TaskPreview shopping={screen.widgets.some(w=>w.type==='quantity')} key={project.id} storageKey={'studio.tasks.'+project.id}>{screen.widgets.map(w => <WidgetView key={screen.id + w.id} item={w} selected={false} editing={false}
           scale={previewScale.x} scaleY={previewScale.y} textScale={previewScale.text} onAction={act} />)}</TaskPreview>
         <Pressable accessibilityRole="button" accessibilityLabel="미리보기 종료" onPress={() => setPreview(false)}
           hitSlop={10} style={[styles.previewExit, { top: Math.max(10, insets.top), right: Math.max(10, insets.right) }]}><Text style={{ color: '#fff', fontSize: 20 }}>×</Text></Pressable>
@@ -462,7 +462,7 @@ function Studio() {
             {aiBusy&&<><Text style={styles.muted}>생성 중…</Text><Button onPress={cancelAI}>생성 취소</Button></>}</View>
           {aiCurrent&&<><View style={styles.row}>{aiCandidate.screens.map(screen=><Button key={screen.id} active={screen.id===aiCurrent.id} onPress={()=>setAiScreen(screen.id)}>{screen.name}</Button>)}</View>
             <View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:aiCurrent.background,overflow:'hidden',marginVertical:16}}>
-              <TaskPreview key={aiCandidate.id}>{aiCurrent.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={aiAct} />)}</TaskPreview>
+              <TaskPreview shopping={aiCurrent.widgets.some(w=>w.type==='quantity')} key={aiCandidate.id}>{aiCurrent.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={aiAct} />)}</TaskPreview>
             </View><InlineNotice message={aiMessage} dismiss={()=>setAiMessage('')} /></>}
         </>}
         <Button active={template === 'import'} onPress={() => setTemplate('import')}>기존 백업 가져오기</Button>

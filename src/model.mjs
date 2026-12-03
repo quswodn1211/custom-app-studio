@@ -1,6 +1,6 @@
 export const WIDTH = 360;
 export const HEIGHT = 640;
-export const TYPES = ['text', 'button', 'image', 'box', 'input', 'taskList', 'completedList'];
+export const TYPES = ['text', 'button', 'image', 'box', 'input', 'taskList', 'completedList', 'quantity', 'category', 'progress'];
 export const ACTIONS = ['none', 'navigate', 'message', 'url', 'addTask'];
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));

@@ -1,3 +1,4 @@
+import {assembleSections} from './sections.mjs';
 import { providerError } from './provider-error.mjs';
 import {ensureTaskFlow,taskScreen} from './task-plan.mjs';
 import { parseProject, uid, TYPES, ACTIONS } from '../src/model.mjs';
@@ -12,6 +13,10 @@ export const blueprintSchema = object({capability:{type:'string',enum:['presenta
     action:object({type:{type:'string',enum:ACTIONS},value:string})
   })}
 })}});
+const sectionsSchema=object({plan:{anyOf:[
+  object({kind:{type:'string',enum:['checklist','shopping','introduction']},theme:{type:'string',enum:['forest','indigo','ocean','berry']},inputLabel:string,categoryLabel:string,intro:string,activities:string,join:string}),
+  blueprintSchema
+]}});
 const error=(message,status=502)=>Object.assign(new Error(message),{status});
 export function validatePrompt(name,prompt) {
   if(typeof name!=='string'||!name.trim()||name.trim().length>60) throw error('앱 제목을 1~60자로 입력해주세요.',400);
@@ -53,9 +58,9 @@ export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process
       response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',signal,
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify({model,store:false,max_output_tokens:7000,
-          instructions:'Plan the requested Korean mobile app, then build its functional screens. Select taskCollection for a to-do list, checklist, shopping list, or similar entry tracking app. All screens share one local collection. For taskCollection put input, button with addTask action, and taskList on the home screen. taskList rows toggle completion and delete automatically. completedList shows only completed rows. Return only the requested schema. Canvas 360x640. 1-5 screens, at most 30 widgets each. All widgets inside canvas; width/height >=24, fontSize 8-72, radius 0-100. Colors six-digit hex. Screen keys unique; navigate actions reference keys. Available widget types: text, button, image, box, input, taskList, completedList. Available actions: none, addTask, navigate, message, url. No external code, APIs or authentication. Do not claim unsupported features work. Prefer concise UI labels. Use none with empty value when no action. Only use http(s) URLs explicitly requested by the user. Do not include tutorial or usage explanations.',
+          instructions:'Use the compact plan kind checklist for study, todo and checklists; shopping for shopping lists; introduction for club or organization introductions. Choose a theme reflecting the request, and provide concise Korean inputLabel and categoryLabel specific to the subject for checklist/shopping. Use empty strings for unused fields. For introduction write at most 120 characters per section of Korean intro, activities and join copy for the requested subject. Do not invent contact info, schedules or URLs. Other requests use the blueprint plan. Plan the requested Korean mobile app, then build its functional screens. Select taskCollection for a to-do list, checklist, shopping list, or similar entry tracking app. All screens share one local collection. For taskCollection put input, button with addTask action, and taskList on the home screen. taskList rows toggle completion and delete automatically. completedList shows only completed rows. Return only the requested schema. Canvas 360x640. 1-5 screens, at most 30 widgets each. All widgets inside canvas; width/height >=24, fontSize 8-72, radius 0-100. Colors six-digit hex. Screen keys unique; navigate actions reference keys. Available widget types: text, button, image, box, input, taskList, completedList. Available actions: none, addTask, navigate, message, url. No external code, APIs or authentication. Do not claim unsupported features work. Prefer concise UI labels. Use none with empty value when no action. Only use http(s) URLs explicitly requested by the user. Do not include tutorial or usage explanations.',
           input:JSON.stringify({name:name.trim(),request:prompt.trim()}),
-          text:{format:{type:'json_schema',name:'app_blueprint',strict:true,schema:blueprintSchema}}})});
+          text:{format:{type:'json_schema',name:'app_blueprint',strict:true,schema:sectionsSchema}}})});
     } catch(e) { if(signal?.aborted) throw error('생성이 취소되었거나 시간이 초과되었습니다.',504); throw error('AI 서비스에 연결하지 못했습니다.'); }
     if(!response.ok) throw await providerError(response);
     const data=await response.json();
@@ -65,6 +70,8 @@ export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process
     const text=parts.filter(p=>p.type==='output_text').map(p=>p.text).join('');
     if(!text||text.length>200000) throw error('AI 응답 형식이 올바르지 않습니다.');
     let blueprint;try{blueprint=JSON.parse(text);}catch{throw error('AI 응답 형식이 올바르지 않습니다.');}
+    blueprint=blueprint?.plan??blueprint;
+    if(['shopping','checklist','introduction'].includes(blueprint?.kind))return assembleSections(blueprint,name,prompt);
     if(blueprint?.capability==='taskCollection'){
       let project;
       try{project=blueprintToProject(blueprint,name);}
