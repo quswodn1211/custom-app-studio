@@ -12,8 +12,8 @@ test('AI blueprint produces a validated fresh project, dropping unknown code and
   assert.equal(p.screens[0].widgets[0].code,undefined);assert.deepEqual(parseProject(JSON.stringify(p)),p);
   assert.notEqual(p.id,blueprintToProject(b,'제목').id);
 });
-test('AI result rejects invalid geometry, links, references and oversized screen sets',()=>{
-  for(const mutate of [b=>b.screens[0].widgets[0].width=999,
+test('AI result rejects invalid links, references and oversized screen sets',()=>{
+  for(const mutate of [
     b=>b.screens[0].widgets[0].action={type:'url',value:'javascript:alert(1)'},
     b=>b.screens[0].widgets[0].action={type:'navigate',value:'missing'},
     b=>b.screens.push(b.screens[0]),b=>b.screens=[]]) {
@@ -47,4 +47,13 @@ test('cancelled requests never return a candidate and release the busy slot',asy
   const gate=generationGate(async()=>initialProject());const ctrl=new AbortController();ctrl.abort();
   await assert.rejects(gate('owner',{name:'앱',prompt:'요청'},ctrl.signal),e=>e.status===504);
   assert.ok((await gate('owner',{name:'앱',prompt:'다음 요청'})).screens);
+});
+
+test('repair generated layout and colors without losing widgets or screens',()=>{
+  const b=blueprint(),w=b.screens[0].widgets[0];
+  Object.assign(w,{x:-12,width:999,color:'#abc',background:'transparent'});
+  const repaired=blueprintToProject(b,'테스트').screens[0].widgets[0];
+  assert.equal(repaired.width,360);assert.equal(repaired.x,0);
+  assert.equal(repaired.color,'#aabbcc');assert.equal(repaired.background,'#ffffff');
+  assert.equal(repaired.text,w.text);
 });

@@ -17,26 +17,32 @@ export function validatePrompt(name,prompt) {
   if(typeof name!=='string'||!name.trim()||name.trim().length>60) throw error('앱 제목을 1~60자로 입력해주세요.',400);
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>50) throw error('요청 내용을 1~50자로 입력해주세요.',400);
 }
+function designColor(value,fallback) {
+  const hex=typeof value==='string' ? value.trim().replace(/^#/,'') : '';
+  if(/^[a-f0-9]{6}$/i.test(hex))return '#'+hex;
+  if(/^[a-f0-9]{3}$/i.test(hex))return '#'+[...hex].map(c=>c+c).join('');
+  return fallback;
+}
 export function blueprintToProject(blueprint,name) {
-  const invalid=()=>{throw error('AI 결과를 적용할 수 없습니다. 다시 생성해주세요.');};
-  if(!blueprint||!Array.isArray(blueprint.screens)||!blueprint.screens.length||blueprint.screens.length>5) invalid();
+  const invalid=reason=>{throw error('AI 설계 오류: '+reason,422);};
+  if(!blueprint||!Array.isArray(blueprint.screens)||!blueprint.screens.length||blueprint.screens.length>5) invalid('화면은 1~5개여야 합니다.');
   const ids=new Map();
   for(const s of blueprint.screens) {
-    if(typeof s.key!=='string'||!s.key||ids.has(s.key)||typeof s.name!=='string'||s.name.length>60
-      ||!Array.isArray(s.widgets)||s.widgets.length>30) invalid();
+    if(!s||typeof s.key!=='string'||!s.key||ids.has(s.key)||typeof s.name!=='string'||s.name.length>60
+      ||!Array.isArray(s.widgets)||s.widgets.length>30) invalid('화면 이름, 식별자 또는 위젯 수가 올바르지 않습니다.');
     ids.set(s.key,uid());
   }
-  const project={schemaVersion:1,id:uid(),name:name.trim(),screens:blueprint.screens.map(s=>({id:ids.get(s.key),name:s.name,background:s.background,
+  const project={schemaVersion:1,id:uid(),name:name.trim(),screens:blueprint.screens.map(s=>({id:ids.get(s.key),name:s.name,background:designColor(s.background,'#ffffff'),
     widgets:s.widgets.map(w=>{
-      if(!w || typeof w.text!=='string'||w.text.length>1000||!w.action||typeof w.action.value!=='string'||w.action.value.length>2000) invalid();
-      if(!['x','y','width','height','fontSize','radius'].every(k=>Number.isFinite(w[k]))) invalid();
-      if(w.x<0||w.y<0||w.width<24||w.height<24||w.x+w.width>360||w.y+w.height>640||w.fontSize<8||w.fontSize>72||w.radius<0||w.radius>100) invalid();
-      if(w.action.type==='navigate'&&!ids.has(w.action.value)) invalid();
+      if(!w || typeof w.text!=='string'||w.text.length>1000||!w.action||typeof w.action.value!=='string'||w.action.value.length>2000) invalid('위젯의 텍스트 또는 동작 값이 올바르지 않습니다.');
+      if(!['x','y','width','height','fontSize','radius'].every(k=>Number.isFinite(w[k]))) invalid('위젯 위치와 크기에는 숫자가 필요합니다.');
+      // parseProject applies the same canvas bounds as the visual editor.
+      if(w.action.type==='navigate'&&!ids.has(w.action.value)) invalid('이동할 화면을 찾을 수 없습니다.');
       // Construct an allowlisted object; discard unknown instructions, URLs and code.
       return {id:uid(),type:w.type,text:w.text,x:w.x,y:w.y,width:w.width,height:w.height,fontSize:w.fontSize,radius:w.radius,
-        color:w.color,background:w.background,uri:'',action:{type:w.action.type,value:w.action.type==='navigate'?ids.get(w.action.value):w.action.value}};
+        color:designColor(w.color,'#17243b'),background:designColor(w.background,'#ffffff'),uri:'',action:{type:w.action.type,value:w.action.type==='navigate'?ids.get(w.action.value):w.action.value}};
     })}))};
-  try {return parseProject(JSON.stringify(project));} catch {invalid();}
+  try {return parseProject(JSON.stringify(project));} catch {invalid('지원하지 않는 위젯, 동작 또는 링크가 포함되어 있습니다.');}
 }
 export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process.env.OPENAI_MODEL,fetchImpl=fetch}={}) {
   return async ({name,prompt,signal})=>{
