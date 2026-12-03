@@ -35,9 +35,25 @@ export function TaskPreview({storageKey,children,shopping=false}) {
   const remove=id=>update(latest.current.filter(r=>r.id!==id));
   return <TaskContext.Provider value={{draft,setDraft,category,setCategory,quantity,setQuantity,rows,add,toggle,remove,ready}}>{children}{!!error&&<Text accessibilityRole="alert">{error}</Text>}</TaskContext.Provider>;
 }
+function EventPreview({item,style}){
+  const [receipts,setReceipts]=useState([]);
+  const [qty,setQty]=useState('1');
+  const stamp=item.type==='stamp';
+  return <ScrollView keyboardShouldPersistTaps="handled" style={{width:'100%',padding:12}}>
+    <Text>미리보기 · 실제 접수 및 문자 발송 없음</Text>
+    {!stamp&&<TextInput accessibilityLabel="수량" keyboardType="number-pad" value={qty} onChangeText={setQty}/>}
+    {item.text.split('|').map(v=>v.trim()).filter(Boolean).map((v,i)=>{
+      const checked=stamp&&receipts.includes(v);
+      return <Pressable accessibilityRole="button" key={i} disabled={checked||(!stamp&&!/^(?:[1-9]|1[0-9]|20)$/.test(qty))} onPress={()=>setReceipts(old=>[...old,stamp?v:v+' × '+qty])} style={{padding:10}}>
+        <Text style={style}>{checked?'✓ ':''}{v}</Text></Pressable>;
+    })}
+    {receipts.map((v,i)=><Text key={i}>{v}</Text>)}
+  </ScrollView>;
+}
 export function TaskControl({item,scale}) {
   const state=useContext(TaskContext);
   const style={fontSize:item.fontSize*scale,color:item.color};
+  if(['stamp','menuOrder'].includes(item.type))return <EventPreview item={item} style={style}/>;
   if(!state)return <Text style={style}>{item.text}</Text>;
   if(item.type==='progress')return <Text style={style}>{state.rows.filter(r=>r.done).length}/{state.rows.length} {item.text||'완료'}</Text>;
   if(item.type==='quantity'||item.type==='category'){

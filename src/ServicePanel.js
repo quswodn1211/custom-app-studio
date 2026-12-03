@@ -7,6 +7,7 @@ import {makeRequestId} from './publishing.mjs';
 const Button=({children,onPress,disabled})=><Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button,disabled&&{opacity:.4}]}><Text style={{color:'#fff'}}>{children}</Text></Pressable>;
 export default function ServicePanel({mode,onClose,client,project,screenId,widgetId,revision,onApply,renderPreview}){
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[wallet,setWallet]=useState(null),[qr,setQr]=useState(null);
+  const [events,setEvents]=useState([]);
   const [prompt,setPrompt]=useState(''),[candidate,setCandidate]=useState(null),[confirmRefund,setConfirmRefund]=useState(null);
   const controller=useRef(null),lock=useRef(false),alive=useRef(true),request=useRef(null);
   const snapshot=useRef({project,revision,screenId,widgetId});
@@ -19,7 +20,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     client.billing().then(value=>{if(current)setWallet(previous=>previous??value);}).catch(()=>{});
     return ()=>{current=false;};
   },[client,mode.type]);
-  useEffect(()=>{if(!client){setError('홈에서 서버에 연결해주세요.');return;}if(mode.type==='ai')return;run(async()=>{if(mode.type==='qr'){const value=await client.qr(mode.id);if(alive.current)setQr(value);}else await refresh();});},[]);
+  useEffect(()=>{if(!client){setError('홈에서 서버에 연결해주세요.');return;}if(mode.type==='ai')return;run(async()=>{if(mode.type==='events'){setEvents((await client.events(mode.id)).events);}else if(mode.type==='qr'){const value=await client.qr(mode.id);if(alive.current)setQr(value);}else await refresh();});},[]);
   async function generate(){await run(async()=>{
     const source=snapshot.current;if(!request.current)request.current=makeRequestId();
     controller.current=new AbortController();
@@ -29,8 +30,11 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     if(alive.current){setCandidate(parseProject(JSON.stringify(r.project)));await refresh();}
   });}
   return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-    <View style={s.row}><Text style={s.title}>{mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 크레딧'}</Text><Button onPress={onClose}>닫기</Button></View>
+    <View style={s.row}><Text style={s.title}>{mode.type==='events'?'접수 내역':mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 크레딧'}</Text><Button onPress={onClose}>닫기</Button></View>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+    {mode.type==='events'&&<><Button disabled={busy} onPress={()=>run(async()=>setEvents((await client.events(mode.id)).events))}>새로고침</Button>
+      {!busy&&!events.length&&<Text>접수 내역 없음</Text>}
+      {events.map(e=><Text key={e.id}>#{e.id} {e.item} × {e.qty} · {{requested:'문자 발송 요청됨',off:'문자 꺼짐',pending:'문자 처리 확인 필요',limit:'문자 한도 도달',unconfirmed:'문자 접수 미확인'}[e.notice]}</Text>)}</>}
     {mode.type==='qr'&&qr&&<>
       <View accessibilityLabel="앱 접속 QR 코드" style={{alignSelf:'center',backgroundColor:'#fff',padding:24,marginVertical:24}}>
         {qr.matrix.map((row,y)=><View key={y} style={{flexDirection:'row'}}>{row.map((black,x)=><View key={x} style={{width:5,height:5,backgroundColor:black?'#000':'#fff'}} />)}</View>)}

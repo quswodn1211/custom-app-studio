@@ -35,15 +35,20 @@
     if(action.type==='message') { document.getElementById('message').textContent=action.value; dialog.showModal(); }
     if(action.type==='url') { try { const url=new URL(action.value); if(['http:','https:'].includes(url.protocol)) window.open(url.href,'_blank','noopener,noreferrer'); } catch {} }
   }
+  const eventForms=new Map();
   function render() {
     const sx=app.clientWidth/360, sy=app.clientHeight/640, scale=Math.min(sx,sy);
     app.replaceChildren(); app.style.background=current.background; document.title=project.name;
     for(const w of current.widgets) {
-      const clickable=w.action.type!=='none'; const el=document.createElement(['input','category','quantity'].includes(w.type)?'input':clickable?'button':'div');
+      const clickable=w.action.type!=='none'; const el=eventForms.get(w.id)||document.createElement(['input','category','quantity'].includes(w.type)?'input':clickable?'button':'div');
       Object.assign(el.style,{position:'absolute',left:w.x*sx+'px',top:w.y*sy+'px',width:w.width*sx+'px',height:w.height*sy+'px',
         borderRadius:w.radius*scale+'px',background:w.background,color:w.color,fontSize:w.fontSize*scale+'px',overflow:'hidden',
         display:'flex',alignItems:'center',justifyContent:w.type==='text'?'flex-start':'center',padding:'0',fontWeight:w.type==='button'?'700':'500'});
-      if(w.type==='progress')el.textContent=rows.filter(r=>r.done).length+'/'+rows.length+' '+(w.text||'완료');
+      if(w.type==='stamp'||w.type==='menuOrder'){
+        if(!eventForms.has(w.id)){mountEvent(el,w);eventForms.set(w.id,el);}
+        Object.assign(el.style,{alignItems:'stretch',justifyContent:'flex-start',padding:'14px',overflow:'auto'});
+      }
+      else if(w.type==='progress')el.textContent=rows.filter(r=>r.done).length+'/'+rows.length+' '+(w.text||'완료');
       else if(w.type==='category'||w.type==='quantity'){
         const number=w.type==='quantity';el.placeholder=number?(w.text||'수량')+' (기본 1)':w.text;
         el.maxLength=number?4:32;el.value=number?quantity:category;el.inputMode=number?'numeric':'text';

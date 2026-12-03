@@ -3,7 +3,7 @@ import {View,Text,Pressable,StyleSheet} from 'react-native';
 const formatBytes=value=>value>=1024**3?(value/1024**3).toFixed(2)+' GB':value>=1024**2?(value/1024**2).toFixed(1)+' MB':value>=1024?(value/1024).toFixed(1)+' KB':value+' B';
 const Button=({children,onPress,disabled})=><Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button,disabled&&{opacity:.4}]}><Text style={styles.buttonText}>{children}</Text></Pressable>;
 const Metric=({label,value})=><View style={styles.metric}><Text style={styles.value}>{value}</Text><Text style={styles.label}>{label}</Text></View>;
-export default function Dashboard({apps,connected,busy,error,updatedAt,onRefresh,onConnect,onToggle,onQr,onOpen}){
+export default function Dashboard({apps,connected,busy,error,updatedAt,onRefresh,onConnect,onToggle,onQr,onOpen,onEvents}){
   const views=apps.reduce((n,a)=>n+(a.stats.views||0),0),bytes=apps.reduce((n,a)=>n+(a.stats.bytes||0),0);
   const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   const days=Array.from({length:7},(_,i)=>new Date(Date.parse(today+'T00:00:00Z')-(6-i)*86400000).toISOString().slice(0,10));
@@ -32,7 +32,7 @@ export default function Dashboard({apps,connected,busy,error,updatedAt,onRefresh
         <View style={styles.chart}>{series.map(d=><View key={d.date} accessibilityLabel={d.date+(d.known?' 접속 '+(d.views||0)+'회':' 집계 전')} style={styles.column}>
           <Text style={styles.label}>{d.known?(d.views||0):'—'}</Text><View style={styles.barTrack}><View style={[styles.bar,{height:(d.views||0)/max*64}]} /></View><Text style={styles.label}>{d.date.slice(5)}</Text>
         </View>)}</View>
-        <View style={styles.row}><Button disabled={busy||!connected} onPress={()=>onToggle(app)}>{app.status==='running'?'중지':'구동'}</Button><Button onPress={()=>onQr(app)}>QR</Button><Button disabled={app.status!=='running'} onPress={()=>onOpen(app)}>웹 열기</Button></View>
+        <View style={styles.row}><Button disabled={busy||!connected} onPress={()=>onToggle(app)}>{app.status==='running'?'중지':'구동'}</Button>{app.hasEvents&&<Button onPress={()=>onEvents(app)}>접수 내역</Button>}<Button onPress={()=>onQr(app)}>QR</Button><Button disabled={app.status!=='running'} onPress={()=>onOpen(app)}>웹 열기</Button></View>
       </View>;
     })}
     {!!apps.length&&<Text style={styles.footnote}>방문자는 브라우저 기준 · 전송량은 앱 데이터 응답 기준 · 일별 집계는 한국 시간</Text>}

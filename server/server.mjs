@@ -1,4 +1,5 @@
 import { accounts } from './accounts.mjs';
+import {eventService} from './events.mjs';
 import http from 'node:http';
 import { readFile, mkdir, writeFile, rename, readdir } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
@@ -16,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const hash = text => createHash('sha256').update(text).digest('hex');
 const same = (a,b) => { const x=Buffer.from(a), y=Buffer.from(b); return x.length===y.length && timingSafeEqual(x,y); };
 const MAX_BODY = 2 * 1024 * 1024;
-export async function createAppServer({ dataDir, tokens, publicBase = 'http://localhost:8787', allowedOrigins = [], requestsPerMinute = 120, aiGenerate = openAIGenerator(), aiEdit = openAIEditor(), billingOptions = {}, billingRequired = true }) {
+export async function createAppServer({ dataDir, tokens, publicBase = 'http://localhost:8787', allowedOrigins = [], requestsPerMinute = 120, aiGenerate = openAIGenerator(), aiEdit = openAIEditor(), billingOptions = {}, eventOptions, billingRequired = true }) {
   const generate = generationGate(aiGenerate);
   const editAI = generationGate(aiEdit);
   const billing = await createBilling({directory:join(dataDir,'billing'),...billingOptions});
@@ -25,6 +26,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   if(billing.provider.mode==='live'&&base.protocol!=='https:')throw new Error('Live payments require HTTPS');
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== '/') throw new Error('올바른 서버 기본 주소를 설정해주세요.');
   await mkdir(dataDir, { recursive: true });
+  const events=eventService(dataDir,eventOptions);
   const auth = await accounts(join(dataDir,'accounts'));
   const records = new Map(), windows = new Map();
   for (const f of await readdir(dataDir)) if (/^[a-f0-9]{64}\.json$/.test(f)) {
@@ -44,7 +46,7 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   }
   const summary = r => ({ id:r.id, projectId:r.project.id, name:r.project.name, slug:r.slug,
     url:base.origin + '/a/' + r.slug, status:r.status, version:r.version, publishedAt:r.publishedAt,
-    stats:analyticsSummary(r), allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute } });
+    hasEvents:r.project.screens.some(s=>s.widgets.some(w=>['stamp','menuOrder'].includes(w.type))),stats:analyticsSummary(r), allocation:{ type:'shared', maxProjectBytes:MAX_BODY, requestsPerMinute } });
   function send(res, code, data) { const body=JSON.stringify(data); res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(body); }
   async function body(req) {
     const chunks=[]; let size=0;
@@ -79,11 +81,22 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
         else send(res,200,await billing.confirm(input.id,input.session,input.paymentKey,input.amount));
         return;
       }
-      if(req.method==='GET' && (path==='/runtime.js' || /^\/a\/(?:[a-f0-9]{64}|[a-f0-9-]{36})$/.test(path))) {
-        const js=path==='/runtime.js';
+      if(req.method==='GET' && (['/runtime.js','/event-ui.js'].includes(path) || /^\/a\/(?:[a-f0-9]{64}|[a-f0-9-]{36})$/.test(path))) {
+        const js=path.endsWith('.js');
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: https: http:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
         res.writeHead(200,{'Content-Type':js?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store'});
-        res.end(await readFile(join(here,js?'runtime.js':'runtime.html'))); return;
+        res.end(await readFile(join(here,js?path.slice(1):'runtime.html'))); return;
+      }
+      const eventMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64})\/events$/);
+      if(eventMatch && ['GET','POST'].includes(req.method)){
+        const record=[...records.values()].find(r=>r.slug===eventMatch[1]&&r.status==='running');
+        if(!record){send(res,404,{error:'게시 중인 앱을 찾을 수 없습니다.'});return;}
+        const visitor=visitorCookie(req.headers,base.protocol==='https:');
+        if(visitor.cookie)res.setHeader('Set-Cookie',visitor.cookie);
+        if(req.method==='GET')send(res,200,{events:events.list(record.id,visitor.id)});
+        else if(visitor.cookie)send(res,400,{error:'쿠키를 허용하고 페이지를 다시 열어주세요.'});
+        else send(res,200,await events.submit(record,visitor.id,await body(req)));
+        return;
       }
       const publicMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64}|[a-f0-9-]{36})$/);
       if(req.method==='GET' && publicMatch) {
@@ -127,6 +140,12 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       }
       const billMatch=path.match(/^\/v1\/billing\/orders\/([a-f0-9-]{36})\/(reconcile|refund)$/);
       if(req.method==='POST'&&billMatch){send(res,200,await billing[billMatch[2]](owner,billMatch[1]));return;}
+      const eventAdmin=path.match(/^\/v1\/apps\/([a-f0-9]{64})\/events$/);
+      if(req.method==='GET'&&eventAdmin){
+        const record=records.get(eventAdmin[1]);
+        if(record?.owner!==owner){send(res,404,{error:'앱을 찾을 수 없습니다.'});return;}
+        send(res,200,{events:events.list(record.id)});return;
+      }
       const qrMatch=path.match(/^\/v1\/apps\/([a-f0-9]{64})\/qr$/);
       if(req.method==='GET'&&qrMatch){const r=records.get(qrMatch[1]);if(!r||r.owner!==owner){send(res,404,{error:'앱을 찾을 수 없습니다.'});return;}const url=summary(r).url;send(res,200,{url,matrix:qrMatrix(url)});return;}
       if(req.method==='POST' && ['/v1/ai/generate','/v1/ai/edit'].includes(path)) {

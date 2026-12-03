@@ -1,6 +1,6 @@
 export const WIDTH = 360;
 export const HEIGHT = 640;
-export const TYPES = ['text', 'button', 'image', 'box', 'input', 'taskList', 'completedList', 'quantity', 'category', 'progress'];
+export const TYPES = ['text', 'button', 'image', 'box', 'input', 'taskList', 'completedList', 'quantity', 'category', 'progress','stamp','menuOrder'];
 export const ACTIONS = ['none', 'navigate', 'message', 'url', 'addTask'];
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -16,8 +16,8 @@ export function fit(widget, patch = {}) {
 }
 export function widget(type, y = 40) {
   if (!TYPES.includes(type)) throw new Error('지원하지 않는 위젯입니다.');
-  return fit({ id: uid(), type, x: 24, y, width: 312, height: ['image','taskList','completedList'].includes(type) ? 160 : 56,
-    text: type === 'button' ? '버튼' : type === 'text' ? '텍스트를 입력하세요' : type === 'input' ? '항목 입력' : ['taskList','completedList'].includes(type) ? '항목 없음' : '',
+  return fit({ id: uid(), type, x: 24, y, width: 312, height: ['stamp','menuOrder'].includes(type)?360:['image','taskList','completedList'].includes(type) ? 160 : 56,
+    text: type==='stamp'?'입구|체험 부스':type==='menuOrder'?'커피|주스':type === 'button' ? '버튼' : type === 'text' ? '텍스트를 입력하세요' : type === 'input' ? '항목 입력' : ['taskList','completedList'].includes(type) ? '항목 없음' : '',
     color: type === 'button' ? '#ffffff' : '#17243b',
     background: type === 'button' ? '#6554e8' : type === 'text' ? '#ffffff' : '#e9e6ff',
     fontSize: 18, radius: 14, uri: '', action: { type: 'none', value: '' } });

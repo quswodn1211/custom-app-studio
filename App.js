@@ -17,7 +17,7 @@ import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeSc
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
 import { createHold } from './src/hold.mjs';
 const repository = projectStore(AsyncStorage);
-const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률' };
+const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률',stamp:'스탬프',menuOrder:'메뉴 주문' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
 function Button({ children, onPress, active, disabled, danger }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
@@ -50,7 +50,7 @@ function Palette({ label, value, onChange }) {
 }
 function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale = scale, onSelect, onMove, onAction, onInspect }) {
   const tasks=React.useContext(TaskContext);
-  const control=['input','taskList','completedList','quantity','category','progress'].includes(item.type);
+  const control=['input','taskList','completedList','quantity','category','progress','stamp','menuOrder'].includes(item.type);
   const current = useRef({ item, scale, onMove, onSelect, onInspect });
   current.current = { item, scale, onMove, onSelect, onInspect };
   const hold = useRef(null);
@@ -308,7 +308,7 @@ function Studio() {
     <Text style={styles.eyebrow}>BUILD YOUR IDEA</Text><Text style={styles.heading}>위젯 라이브러리</Text>
 
     <View style={styles.grid}>{Object.entries(names).map(([type, name]) => <Pressable key={type} onPress={() => add(type)} style={styles.widgetCard}>
-      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□',input:'✎',taskList:'☷',completedList:'☑',quantity:'#',category:'≡',progress:'%' })[type]}</Text>
+      <Text style={{ color: '#6554e8', fontSize: 26 }}>{({ text: 'T', button: '▣', image: '▧', box: '□',input:'✎',taskList:'☷',completedList:'☑',quantity:'#',category:'≡',progress:'%',stamp:'✓',menuOrder:'☰' })[type]}</Text>
       <Text style={styles.buttonText}>{name} +</Text></Pressable>)}</View>
     <Text style={styles.section}>화면</Text>
     {project.screens.map((s, i) => <Button key={s.id} active={s.id === screen.id} onPress={() => { setScreenId(s.id); select(null); }}>{`${i + 1}. ${s.name}`}</Button>)}
@@ -328,7 +328,7 @@ function Studio() {
     <Text style={styles.eyebrow}>INSPECTOR</Text><Text style={styles.heading}>{selected ? `${names[selected.type]} 속성` : '화면 속성'}</Text>
     {selected ? <>
       <Button onPress={() => select(null)}>← 화면 설정</Button>
-      {selected.type !== 'box' && <Field label={selected.type === 'image' ? '이미지 설명' : '표시할 텍스트'} value={selected.text} onChange={text => patchWidget(selected.id, { text })} />}
+      {selected.type !== 'box' && <Field label={['stamp','menuOrder'].includes(selected.type)?'항목 ( | 로 구분)':selected.type === 'image' ? '이미지 설명' : '표시할 텍스트'} value={selected.text} onChange={text => patchWidget(selected.id, { text })} />}
       <Text style={styles.section}>위치와 크기</Text>
       <View style={styles.grid}>{[['x','X'],['y','Y'],['width','너비'],['height','높이']].map(([k,label]) => <View key={k} style={{ width: '46%' }}>
         <Field label={label} numeric value={selected[k]} onChange={v => patchWidget(selected.id, { [k]: v })} /></View>)}</View>
@@ -389,7 +389,7 @@ function Studio() {
           <Button disabled={networkBusy} onPress={()=>publishSaved(record.project)}>{remote(record.project.id)?'저장본 재게시':'웹 게시'}</Button>
         </View>
       </View>)}</View></>:<View style={{marginTop:24}}><Dashboard apps={Object.values(published)} connected={!!connection} busy={networkBusy} error={connectionError} updatedAt={dashboardUpdated}
-        onRefresh={refresh} onConnect={()=>setHomeTab('settings')} onToggle={toggleRemote} onQr={app=>setServicePanel({type:'qr',id:app.id})}
+        onRefresh={refresh} onConnect={()=>setHomeTab('settings')} onToggle={toggleRemote} onEvents={app=>setServicePanel({type:'events',id:app.id})} onQr={app=>setServicePanel({type:'qr',id:app.id})}
         onOpen={app=>Linking.openURL(app.url).catch(()=>setNotice('주소를 열 수 없습니다.'))}/></View>}
     </ScrollView><View style={styles.bottomTabs}>{[['saved','저장'],['dashboard','대시보드'],['settings','설정']].map(([key,label])=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:homeTab===key}} onPress={()=>setHomeTab(key)} style={[styles.bottomTab,homeTab===key&&styles.tabSelected]}><Text style={[styles.buttonText,homeTab===key&&{color:'#6554e8'}]}>{label}</Text></Pressable>)}</View></View> : <View style={{ flex: 1 }}>
       <View style={[styles.workspace, { paddingTop: 38 }]}>
@@ -456,6 +456,7 @@ function Studio() {
         <Button active={template==='ai'} onPress={()=>setTemplate('ai')}>AI로 만들기</Button>
         {template==='ai' && <>
           {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance} · 생성 완료 시 {aiCreditInfo.cost} 크레딧</Text>}
+          <View style={styles.row}>{['체험, 공연 부스 스탬프를 모으고 운영자에게 문자 보내줘','커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘'].map((example,i)=><Button key={example} onPress={()=>setAiPrompt(example)}>{i?'메뉴 주문 예시':'스탬프 예시'}</Button>)}</View>
           <TextInput accessibilityLabel="만들 앱 요청" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={setAiPrompt}
             style={[styles.input,{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
           <View style={styles.row}><Button active disabled={aiBusy||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>

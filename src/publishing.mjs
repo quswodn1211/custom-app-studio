@@ -20,6 +20,7 @@ function client(base, token) {
     profile:()=>request('/v1/auth/me'), guide:()=>request('/v1/auth/guide',{}), logout:()=>request('/v1/auth/logout',{}), list:()=>request('/v1/apps'), publish:project=>request('/v1/apps/publish',{project}),
     generate:(name,prompt,signal,requestId)=>request('/v1/ai/generate',{name,prompt,requestId:requestId||makeRequestId()},signal,75000),
     edit:(project,prompt,screenId,widgetId,signal,requestId)=>request('/v1/ai/edit',{project,prompt,screenId,widgetId,requestId:requestId||makeRequestId()},signal,75000),
+    events:id=>request('/v1/apps/'+encodeURIComponent(id)+'/events'),
     qr:id=>request('/v1/apps/'+encodeURIComponent(id)+'/qr'),
     billing:()=>request('/v1/billing'),
     order:packId=>request('/v1/billing/orders',{packId}),

@@ -20,7 +20,11 @@ export function assembleSections(plan,name,prompt) {
   const title=(p,label)=>p.section('text',label.slice(0,60),72,{fontSize:24,color:'#ffffff',background:accent});
   const button=(p,label,type,value='')=>p.section('button',label,46,{background:accent,action:{type,value}});
   title(home,name);
-  if(plan.kind==='introduction'){
+  if(plan.eventKind){
+    const items=[...new Set((plan.items||[]).filter(v=>typeof v==='string').map(v=>v.replace(/[|\n]/g,' ').trim().slice(0,48)).filter(Boolean))].slice(0,12);
+    if(!items.length)items.push(...(plan.eventKind==='stamp'?['입구','체험 부스']:['커피','주스']));
+    home.section(plan.eventKind,items.join('|'),508,{background:'#ffffff'});
+  }else if(plan.kind==='introduction'){
     const activities=page('활동'), join=page('가입 안내');
     pages.push(activities.screen,join.screen);
     const content=(p,text)=>p.section('text',text.slice(0,180),200,{fontSize:16});
