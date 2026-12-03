@@ -19,10 +19,10 @@ import { createHold } from './src/hold.mjs';
 const repository = projectStore(AsyncStorage);
 const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률',stamp:'스탬프',menuOrder:'메뉴 주문' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
-function Button({ children, onPress, active, disabled, danger }) {
+function Button({ children, onPress, active, disabled, danger, muted }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
     style={[styles.button, active && styles.active, disabled && { opacity: .35 }, danger && { backgroundColor: '#fff0f1' }]}>
-    <Text style={[styles.buttonText, active && { color: '#fff' }, danger && { color: '#b32e43' }]}>{children}</Text>
+    <Text style={[styles.buttonText, muted && {color:"#666b75"}, active && { color: '#fff' }, danger && { color: '#b32e43' }]}>{children}</Text>
   </Pressable>;
 }
 function InlineNotice({ message, dismiss }) {
@@ -81,7 +81,7 @@ function WidgetView({ item, selected, editing, scale, scaleY = scale, textScale 
     {control && !editing ? <TaskControl item={item} scale={textScale}/> : item.type === 'image' ? item.uri ? <Image accessibilityLabel={item.text || '사용자 이미지'} source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
       : <View style={{ alignItems: 'center', gap: 8 }}><Text style={{ fontSize: 32 * textScale, color: '#8c7fce' }}>▧</Text><Text style={{ color: '#8c7fce', fontSize: 13 * textScale }}>이미지를 선택하세요</Text></View>
       : item.type !== 'box' && <Text style={{ color: item.color, fontSize: item.fontSize * textScale, paddingHorizontal: 8 * scale,
-        fontWeight: item.type === 'button' ? '700' : '500' }}>{item.text}</Text>}
+        fontWeight: ['taskList','completedList'].includes(item.type)?item.listWeight||'600':item.type === 'button' ? '700' : '500' }}>{item.text}</Text>}
   </View>;
   return <View {...(editing ? drag.panHandlers : {})}
     accessible={editing} accessibilityRole={editing ? 'button' : undefined}
@@ -108,11 +108,31 @@ function Studio() {
   const [project, setProject] = useState(initialProject);
   const [route, setRoute] = useState('home');
   const [homeTab,setHomeTab]=useState('saved');
+  const [deletion,setDeletion]=useState(null);
+  const [confirmation,setConfirmation]=useState('');
+  function askDelete(kind,id,name){
+    setConfirmation('');setNotice('');setDeletion({kind,id,name});
+  }
+  function confirmDelete(){
+    if(!deletion||confirmation!=='삭제')return;
+    serverAction(async()=>{
+      if(deletion.kind==='saved'){
+        await repository.remove(deletion.id,confirmation);
+        setRecords(all=>all.filter(r=>r.project.id!==deletion.id));
+      }else{
+        await connection.remove(deletion.id,confirmation);
+        setPublished(all=>Object.fromEntries(Object.entries(all).filter(([,app])=>app.id!==deletion.id)));
+        setDashboardUpdated(Date.now());
+      }
+      setDeletion(null);setConfirmation('');
+    });
+  }
   const [records, setRecords] = useState([]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [template, setTemplate] = useState('basic');
   const [importText, setImportText] = useState('');
+  const [examplePrompt,setExamplePrompt]=useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiCandidate, setAiCandidate] = useState(null);
   const [aiScreen, setAiScreen] = useState(null);
@@ -185,7 +205,7 @@ function Studio() {
     if(networkLock.current) return;
     networkLock.current=true; setNetworkBusy(true);
     try { await action(); setConnectionError(false); }
-    catch(e) { if(e.status===401 && connection){setConnection(null);setPublished({});setDashboardUpdated(null);setGuide(false);setFirstGuide(false);setHomeTab('saved');setRoute('home');setServicePanel(null);} setConnectionError(true); setNotice(e.message || '서버에 연결할 수 없습니다.'); }
+    catch(e) { if(e.status===401 && connection){setDeletion(null);setConnection(null);setPublished({});setDashboardUpdated(null);setGuide(false);setFirstGuide(false);setHomeTab('saved');setRoute('home');setServicePanel(null);} setConnectionError(true); setNotice(e.message || '서버에 연결할 수 없습니다.'); }
     finally { networkLock.current=false; setNetworkBusy(false); }
   }
   function connect(withToken=false) { serverAction(async()=>{
@@ -333,8 +353,11 @@ function Studio() {
       <View style={styles.grid}>{[['x','X'],['y','Y'],['width','너비'],['height','높이']].map(([k,label]) => <View key={k} style={{ width: '46%' }}>
         <Field label={label} numeric value={selected[k]} onChange={v => patchWidget(selected.id, { [k]: v })} /></View>)}</View>
       <Field label="모서리 둥글기" numeric value={selected.radius} onChange={radius => patchWidget(selected.id, { radius })} />
-      {['text','button'].includes(selected.type) && <><Field label="글자 크기" numeric value={selected.fontSize} onChange={fontSize => patchWidget(selected.id, { fontSize })} />
+      {['text','button','taskList','completedList'].includes(selected.type) && <><Field label="글자 크기" numeric value={selected.fontSize} onChange={fontSize => patchWidget(selected.id, { fontSize })} />
         <Palette label="글자 색상" value={selected.color} onChange={color => patchWidget(selected.id, { color })} /></>}
+      {['taskList','completedList'].includes(selected.type)&&<><Text style={styles.label}>목록 글자 굵기</Text><View style={styles.row}>
+        {[['400','보통'],['600','중간'],['700','굵게']].map(([weight,label])=><Button key={weight} active={(selected.listWeight||'600')===weight} onPress={()=>patchWidget(selected.id,{listWeight:weight})}>{label}</Button>)}
+      </View></>}
       <Palette label="배경 색상" value={selected.background} onChange={background => patchWidget(selected.id, { background })} />
       {selected.type === 'image' && <><Button onPress={pickImage}>기기에서 이미지 선택</Button>
         <Button onPress={() => patchWidget(selected.id, { uri: '' })}>이미지 제거</Button></>}
@@ -378,18 +401,18 @@ function Studio() {
       <View style={styles.row}><Button onPress={()=>setServicePanel({type:'wallet'})}>AI 크레딧</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text><View style={{marginLeft:'auto'}}><Pressable accessibilityRole="button" accessibilityLabel="사용 가이드" hitSlop={8} onPress={()=>setGuide(true)}><Text style={styles.heading}>?</Text></Pressable></View></View>
 
-      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text>{tokenField}<Button disabled={networkBusy||!loginToken.trim()} onPress={()=>connect(true)}>토큰으로 로그인</Button><Button disabled={networkBusy} onPress={logout}>로그아웃</Button></View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
+      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text>{tokenField}<Button disabled={networkBusy||!loginToken.trim()} onPress={()=>connect(true)}>토큰으로 로그인</Button><Button disabled={networkBusy} onPress={logout}>로그아웃</Button></View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
       {!records.length && <View style={styles.empty}><Text style={styles.heading}>저장된 앱 없음</Text><Text style={styles.muted}></Text></View>}
       <View style={styles.appGrid}>{records.map(record => <View key={record.project.id} style={styles.appCard}>
         <View style={styles.appIcon}><Text style={{ fontSize: 26, color: '#6554e8' }}>{record.project.name.slice(0,1)}</Text></View>
         <Text style={styles.heading}>{record.project.name}</Text>
         <Text style={styles.muted}>{record.project.screens.length}개 화면 · 저장 {new Date(record.savedAt).toLocaleString()}</Text>
         <View style={styles.row}><Button active onPress={() => openProject(record.project)}>편집하기</Button>
-          <Button onPress={() => { setJson(JSON.stringify(record.project, null, 2)); setTransfer('export'); }}>백업</Button>
+          <Button onPress={() => { setJson(JSON.stringify(record.project, null, 2)); setTransfer('export'); }}>백업</Button><Button danger onPress={()=>askDelete('saved',record.project.id,record.project.name)}>삭제</Button>
           <Button disabled={networkBusy} onPress={()=>publishSaved(record.project)}>{remote(record.project.id)?'저장본 재게시':'웹 게시'}</Button>
         </View>
       </View>)}</View></>:<View style={{marginTop:24}}><Dashboard apps={Object.values(published)} connected={!!connection} busy={networkBusy} error={connectionError} updatedAt={dashboardUpdated}
-        onRefresh={refresh} onConnect={()=>setHomeTab('settings')} onToggle={toggleRemote} onEvents={app=>setServicePanel({type:'events',id:app.id})} onQr={app=>setServicePanel({type:'qr',id:app.id})}
+        onRefresh={refresh} onConnect={()=>setHomeTab('settings')} onToggle={toggleRemote} onDelete={app=>askDelete('published',app.id,app.name)} onEvents={app=>setServicePanel({type:'events',id:app.id})} onQr={app=>setServicePanel({type:'qr',id:app.id})}
         onOpen={app=>Linking.openURL(app.url).catch(()=>setNotice('주소를 열 수 없습니다.'))}/></View>}
     </ScrollView><View style={styles.bottomTabs}>{[['saved','저장'],['dashboard','대시보드'],['settings','설정']].map(([key,label])=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:homeTab===key}} onPress={()=>setHomeTab(key)} style={[styles.bottomTab,homeTab===key&&styles.tabSelected]}><Text style={[styles.buttonText,homeTab===key&&{color:'#6554e8'}]}>{label}</Text></Pressable>)}</View></View> : <View style={{ flex: 1 }}>
       <View style={[styles.workspace, { paddingTop: 38 }]}>
@@ -456,9 +479,9 @@ function Studio() {
         <Button active={template==='ai'} onPress={()=>setTemplate('ai')}>AI로 만들기</Button>
         {template==='ai' && <>
           {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance} · 생성 완료 시 {aiCreditInfo.cost} 크레딧</Text>}
-          <View style={styles.row}>{['체험, 공연 부스 스탬프를 모으고 운영자에게 문자 보내줘','커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘'].map((example,i)=><Button key={example} onPress={()=>setAiPrompt(example)}>{i?'메뉴 주문 예시':'스탬프 예시'}</Button>)}</View>
-          <TextInput accessibilityLabel="만들 앱 요청" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={setAiPrompt}
-            style={[styles.input,{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
+          <View style={styles.row}>{['체험, 공연 부스 스탬프를 모으고 운영자에게 문자 보내줘','커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘'].map((example,i)=><Button muted key={example} onPress={()=>{setExamplePrompt(true);setAiPrompt(example);}}>{i?'메뉴 주문 예시':'스탬프 예시'}</Button>)}</View>
+          <TextInput accessibilityLabel="만들 앱 요청" placeholderTextColor="#707681" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={value=>{setExamplePrompt(false);setAiPrompt(value);}}
+            style={[styles.input,examplePrompt&&{color:"#666b75"},{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
           <View style={styles.row}><Button active disabled={aiBusy||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>
             {aiBusy&&<><Text style={styles.muted}>생성 중…</Text><Button onPress={cancelAI}>생성 취소</Button></>}</View>
           {aiCurrent&&<><View style={styles.row}>{aiCandidate.screens.map(screen=><Button key={screen.id} active={screen.id===aiCurrent.id} onPress={()=>setAiScreen(screen.id)}>{screen.name}</Button>)}</View>
@@ -476,7 +499,17 @@ function Studio() {
       <InlineNotice message={notice} dismiss={() => setNotice('')} />
       <Button active disabled={saving} onPress={() => save(true)}>저장하고 홈으로</Button><Button disabled={saving} onPress={() => { setLeave(false); setRoute('home'); }}>저장하지 않고 홈으로</Button><Button disabled={saving} onPress={() => setLeave(false)}>계속 편집</Button>
     </View></View></Modal>
-    <Modal visible={!!notice && !creating && !inspectOpen && !leave && !preview && !servicePanel} transparent animationType="fade" onRequestClose={() => setNotice('')}><View style={styles.overlay}><View style={styles.dialog}>
+    <Modal visible={!!deletion} transparent onRequestClose={()=>{if(!networkBusy)setDeletion(null);}}>
+      <View style={styles.overlay}><View style={styles.dialog}>
+        <Text style={styles.heading}>{deletion?.name} 삭제</Text>
+        <Text>{deletion?.kind==='saved'?'이 기기의 저장본과 미리보기 데이터를 삭제합니다.':'게시된 앱과 방문 통계, 행사 접수 내역을 삭제합니다.'}</Text>
+        <TextInput accessibilityLabel="삭제 확인 문자" placeholder="삭제를 입력하세요" value={confirmation} onChangeText={setConfirmation} editable={!networkBusy} style={styles.input}/>
+        <InlineNotice message={notice} dismiss={()=>setNotice('')}/>
+        <View style={styles.row}><Button disabled={networkBusy} onPress={()=>{setNotice('');setDeletion(null);}}>취소</Button>
+        <Button danger disabled={networkBusy||confirmation!=='삭제'} onPress={confirmDelete}>삭제</Button></View>
+      </View></View>
+    </Modal>
+    <Modal visible={!!notice && !deletion && !creating && !inspectOpen && !leave && !preview && !servicePanel} transparent animationType="fade" onRequestClose={() => setNotice('')}><View style={styles.overlay}><View style={styles.dialog}>
       <Text style={styles.heading}>알림</Text><Text style={{ lineHeight: 24, marginVertical: 16 }}>{notice}</Text><Button active onPress={() => setNotice('')}>확인</Button>
     </View></View></Modal>
     <Modal visible={!!transfer} transparent animationType="fade" onRequestClose={() => setTransfer(null)}><View style={styles.overlay}><View style={[styles.dialog, { maxWidth: 680 }]}>

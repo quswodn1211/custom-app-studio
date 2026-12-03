@@ -1,7 +1,7 @@
 import { accounts } from './accounts.mjs';
 import {eventService} from './events.mjs';
 import http from 'node:http';
-import { readFile, mkdir, writeFile, rename, readdir } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, rename, readdir, unlink } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -29,6 +29,11 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
   const events=eventService(dataDir,eventOptions);
   const auth = await accounts(join(dataDir,'accounts'));
   const records = new Map(), windows = new Map();
+  async function finishRemoval(id){
+    events.remove(id);
+    await unlink(join(dataDir,id+'.deleting'));
+  }
+  for(const file of await readdir(dataDir))if(/^[a-f0-9]{64}\.deleting$/.test(file))await finishRemoval(file.split('.')[0]);
   for (const f of await readdir(dataDir)) if (/^[a-f0-9]{64}\.json$/.test(f)) {
     // Fail startup on damaged data rather than silently overwriting published apps.
     const r = JSON.parse(await readFile(join(dataDir,f), 'utf8'));
@@ -89,13 +94,14 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
       }
       const eventMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64})\/events$/);
       if(eventMatch && ['GET','POST'].includes(req.method)){
+        const submission=req.method==='POST'?await body(req):null;
         const record=[...records.values()].find(r=>r.slug===eventMatch[1]&&r.status==='running');
         if(!record){send(res,404,{error:'게시 중인 앱을 찾을 수 없습니다.'});return;}
         const visitor=visitorCookie(req.headers,base.protocol==='https:');
         if(visitor.cookie)res.setHeader('Set-Cookie',visitor.cookie);
         if(req.method==='GET')send(res,200,{events:events.list(record.id,visitor.id)});
         else if(visitor.cookie)send(res,400,{error:'쿠키를 허용하고 페이지를 다시 열어주세요.'});
-        else send(res,200,await events.submit(record,visitor.id,await body(req)));
+        else send(res,200,await events.submit(record,visitor.id,submission));
         return;
       }
       const publicMatch=path.match(/^\/v1\/public\/apps\/([a-f0-9]{64}|[a-f0-9-]{36})$/);
@@ -178,6 +184,19 @@ export async function createAppServer({ dataDir, tokens, publicBase = 'http://lo
             stats:old?.stats || {views:0,bytes:0} };
           await persist(r); send(res,200,summary(r));
         }); return;
+      }
+      const deletion=path.match(/^\/v1\/apps\/([a-f0-9]{64})\/delete$/);
+      if(req.method==='POST'&&deletion){
+        const input=await body(req);
+        await serial(async()=>{
+          const id=deletion[1],record=records.get(id);
+          if(record?.owner!==owner){send(res,404,{error:'앱을 찾을 수 없습니다.'});return;}
+          if(input?.confirmation!=='삭제'){send(res,400,{error:'삭제를 정확히 입력해주세요.'});return;}
+          await rename(join(dataDir,id+'.json'),join(dataDir,id+'.deleting'));
+          records.delete(id);windows.delete(id);
+          await finishRemoval(id);
+          send(res,200,{ok:true});
+        });return;
       }
       const toggle=path.match(/^\/v1\/apps\/([a-f0-9]{64})\/(start|stop)$/);
       if(req.method==='POST' && toggle) {

@@ -52,7 +52,7 @@ function EventPreview({item,style}){
 }
 export function TaskControl({item,scale}) {
   const state=useContext(TaskContext);
-  const style={fontSize:item.fontSize*scale,color:item.color};
+  const style={fontSize:item.fontSize*scale,color:item.color,fontWeight:['taskList','completedList'].includes(item.type)?item.listWeight||'600':'400'};
   if(['stamp','menuOrder'].includes(item.type))return <EventPreview item={item} style={style}/>;
   if(!state)return <Text style={style}>{item.text}</Text>;
   if(item.type==='progress')return <Text style={style}>{state.rows.filter(r=>r.done).length}/{state.rows.length} {item.text||'완료'}</Text>;
@@ -62,8 +62,8 @@ export function TaskControl({item,scale}) {
   }
   if(item.type==='input')return <TextInput style={[style,{width:'100%',paddingHorizontal:8}]} accessibilityLabel={item.text||'항목 입력'} placeholder={item.text} value={state.draft} editable={state.ready} maxLength={240} onChangeText={state.setDraft} onSubmitEditing={state.add}/>;
   const rows=state.rows.filter(r=>item.type!=='completedList'||r.done).sort((a,b)=>(a.category||'').localeCompare(b.category||''));
-  return <ScrollView keyboardShouldPersistTaps="handled" style={{width:'100%'}}>{!rows.length&&<Text style={style}>{item.text}</Text>}{rows.map((r,i)=><View key={r.id}>{r.category&&r.category!==rows[i-1]?.category?<Text style={style}>{r.category}</Text>:null}<View style={{flexDirection:'row',alignItems:'center',padding:6}}>
-    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:r.done}} style={{flex:1}} onPress={()=>state.toggle(r.id)}><Text style={style}>{r.done?'☑':'☐'} {r.text}{r.quantity?' × '+r.quantity:''}</Text></Pressable>
+  return <ScrollView keyboardShouldPersistTaps="handled" style={{width:'100%'}}>{!rows.length&&<Text style={style}>{item.text}</Text>}{rows.map((r,i)=><View key={r.id}>{r.category&&r.category!==rows[i-1]?.category?<Text style={style}>{r.category}</Text>:null}<View style={{flexDirection:'row',alignItems:'center',paddingHorizontal:10,paddingVertical:9,borderBottomWidth:1,borderBottomColor:"#d8dce5"}}>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:r.done}} style={{flex:1}} onPress={()=>state.toggle(r.id)}><Text style={[style,r.done&&{textDecorationLine:'line-through'}]}>{r.done?'☑':'☐'} {r.text}{r.quantity?' × '+r.quantity:''}</Text></Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={r.text+' 삭제'} onPress={()=>state.remove(r.id)}><Text style={style}>삭제</Text></Pressable>
   </View></View>)}</ScrollView>;
 }

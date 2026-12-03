@@ -63,3 +63,13 @@ test('hold opens once, drag/release/unmount cancel it', () => {
   hold.start(); hold.move(2,2); pending(); assert.equal(calls, 1);
   assert.equal(hold.move(20,0), true);
 });
+test('deleting a saved legacy app requires confirmation and survives restart',async()=>{
+  const p=initialProject(),storage=memory([['custom-app-studio.project.v1',JSON.stringify(p)]]);
+  storage.removeItem=async key=>storage.map.delete(key);
+  const repo=projectStore(storage);
+  await repo.list();
+  await assert.rejects(repo.remove(p.id,''));
+  assert.equal((await repo.list()).records.length,1);
+  await repo.remove(p.id,'삭제');
+  assert.equal((await projectStore(storage).list()).records.length,0);
+});

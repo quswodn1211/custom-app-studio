@@ -64,10 +64,10 @@ export function eventService(directory,{routes=JSON.parse(process.env.EVENT_ROUT
     if(result.fresh&&result.notice==='pending'){
       try{await notify(route.to,`[${record.project.name.slice(0,20)}] #${result.id} ${w.type==='stamp'?'적립':'주문'} ${input.item} ×${input.qty}`);result.notice='requested';}
       catch{result.notice='unconfirmed';}
-      withDB(db=>db.prepare('UPDATE receipts SET notice=? WHERE id=?').run(result.notice,result.id));
+      withDB(db=>db.prepare('UPDATE receipts SET notice=? WHERE id=? AND request=? AND visitor=?').run(result.notice,result.id,input.request,visitor));
     }
     return {id:result.id,notice:result.notice};
   }
-  return {submit,list};
+  return {submit,list,remove:app=>withDB(db=>db.prepare('DELETE FROM receipts WHERE app=?').run(app))};
 }
 

@@ -151,3 +151,14 @@ test('test account receives ten credits once and rejects oversized AI prompts be
   const next=(await request('/v1/auth/login',null,credentials)).data.token;
   assert.equal(await wallet(next),9);
 });
+test('publication deletion checks owner and exact confirmation and removes public access',async t=>{
+  const {request}=await harness(t);
+  const {data:app}=await request('/v1/apps/publish',A,{project:initialProject()});
+  const path='/v1/apps/'+app.id+'/delete';
+  assert.equal((await request(path,B,{confirmation:'삭제'})).status,404);
+  assert.equal((await request(path,A,{confirmation:'삭제 '})).status,400);
+  assert.equal((await request('/v1/public/apps/'+app.slug,null)).status,200);
+  assert.equal((await request(path,A,{confirmation:'삭제'})).status,200);
+  assert.equal((await request('/v1/public/apps/'+app.slug,null)).status,404);
+  assert.deepEqual((await request('/v1/apps',A)).data.apps,[]);
+});

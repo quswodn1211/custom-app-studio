@@ -15,7 +15,7 @@
     }
   }
   function list(el,w){
-    Object.assign(el.style,{display:'block',overflowY:'auto'});
+    Object.assign(el.style,{display:'block',overflowY:'auto',fontWeight:w.listWeight||'600'});
     const visible=rows.filter(r=>w.type!=='completedList'||r.done).sort((a,b)=>(a.category||'').localeCompare(b.category||''));
     if(!visible.length)el.textContent=w.text;
     let previous='';
@@ -23,6 +23,9 @@
       if(row.category&&row.category!==previous){const header=document.createElement('strong');header.textContent=row.category;el.append(header);}
       previous=row.category;
       const line=document.createElement('div'), toggle=document.createElement('button'), remove=document.createElement('button');
+      Object.assign(line.style,{display:'flex',alignItems:'center',padding:'0.45em',borderBottom:'1px solid #d8dce5'});
+      for(const button of [toggle,remove])Object.assign(button.style,{font:'inherit',color:'inherit',background:'transparent'});
+      Object.assign(toggle.style,{flex:'1',minWidth:'0',overflowWrap:'anywhere',textAlign:'left',textDecoration:row.done?'line-through':'none'});
       toggle.textContent=(row.done?'☑ ':'☐ ')+row.text+(row.quantity?' × '+row.quantity:'');toggle.setAttribute('aria-pressed',String(row.done));
       toggle.onclick=()=>{if(save(rows.map(r=>r.id===row.id?{...r,done:!r.done}:r)))render();};
       remove.textContent='삭제';remove.onclick=()=>{if(save(rows.filter(r=>r.id!==row.id)))render();};

@@ -26,6 +26,7 @@ function client(base, token) {
     order:packId=>request('/v1/billing/orders',{packId}),
     reconcile:id=>request('/v1/billing/orders/'+encodeURIComponent(id)+'/reconcile',{}),
     refund:id=>request('/v1/billing/orders/'+encodeURIComponent(id)+'/refund',{}),
+    remove:(id,confirmation)=>request('/v1/apps/'+encodeURIComponent(id)+'/delete',{confirmation}),
     toggle:(id,start)=>request('/v1/apps/'+encodeURIComponent(id)+(start?'/start':'/stop'),{}) };
 }
 export function makeRequestId(){return Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);}

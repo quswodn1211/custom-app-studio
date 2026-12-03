@@ -69,5 +69,18 @@ export function projectStore(storage) {
     queue = task;
     return task;
   }
-  return { list, save };
+  function remove(id,confirmation) {
+    if(confirmation!=='삭제')return Promise.reject(new Error('삭제를 정확히 입력해주세요.'));
+    const task=queue.catch(()=>{}).then(async()=>{
+      const old=await storage.getItem(LEGACY);
+      let oldId;
+      try{oldId=old&&JSON.parse(old).id;}catch{}
+      if(oldId===id)await storage.removeItem(LEGACY);
+      await storage.removeItem('studio.tasks.'+id);
+      await storage.removeItem(PREFIX+id);
+    });
+    queue=task;
+    return task;
+  }
+  return { list, save, remove };
 }

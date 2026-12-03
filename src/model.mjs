@@ -20,7 +20,7 @@ export function widget(type, y = 40) {
     text: type==='stamp'?'입구|체험 부스':type==='menuOrder'?'커피|주스':type === 'button' ? '버튼' : type === 'text' ? '텍스트를 입력하세요' : type === 'input' ? '항목 입력' : ['taskList','completedList'].includes(type) ? '항목 없음' : '',
     color: type === 'button' ? '#ffffff' : '#17243b',
     background: type === 'button' ? '#6554e8' : type === 'text' ? '#ffffff' : '#e9e6ff',
-    fontSize: 18, radius: 14, uri: '', action: { type: 'none', value: '' } });
+    fontSize: ['taskList','completedList'].includes(type)?20:18, radius: 14, uri: '', action: { type: 'none', value: '' } });
 }
 export function initialProject() {
   const title = { ...widget('text', 48), text: '나만의 작은 앱', fontSize: 28, height: 48 };
@@ -65,6 +65,7 @@ export function parseProject(raw) {
         || !w.action || !ACTIONS.includes(w.action.type) || typeof w.action.value !== 'string') fail();
       if (w.uri && !isSafeUrl(w.uri) && !/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(w.uri)) fail();
       if (w.action.type === 'url' && !isSafeUrl(w.action.value)) fail();
+      if(['taskList','completedList'].includes(w.type)&&!['400','600','700'].includes(w.listWeight))w.listWeight='600';
       Object.assign(w, fit(w));
     });
   });
