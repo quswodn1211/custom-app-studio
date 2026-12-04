@@ -29,7 +29,11 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     let r;
     try{r=await client.edit(source.project,prompt,source.screenId,source.widgetId,controller.current.signal,request.current);}
     catch(e){if(e.status&&e.status!==409)request.current=null;throw e;}
-    if(alive.current){setPreviewPage(source.screenId);setCandidate(parseProject(JSON.stringify(r.project)));await refresh();}
+    if(alive.current){const next=parseProject(JSON.stringify(r.project));
+      const added=next.screens.find(page=>!source.project.screens.some(old=>old.id===page.id));
+      const changed=next.screens.filter(page=>JSON.stringify(page)!==JSON.stringify(source.project.screens.find(old=>old.id===page.id)));
+      setPreviewPage(added?.id??changed.find(page=>page.id===source.screenId)?.id??changed[0]?.id??source.screenId);
+      setCandidate(next);await refresh();}
   });}
   return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
     <View style={s.row}><Text style={s.title}>{mode.type==='events'?'접수 내역':mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 토큰'}</Text><Button onPress={onClose}>닫기</Button></View>
@@ -45,7 +49,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     {mode.type==='ai'&&<><TransferNotice client={client}/>
       <TextInput accessibilityLabel="AI 편집 명령" placeholder="버튼을 보라색으로 바꿔줘" value={prompt} editable={!busy} maxLength={50} onChangeText={v=>{setPrompt(v);setCandidate(null);request.current=null;}} onSubmitEditing={()=>{if(client&&prompt.trim()&&!busy)generate();}} style={s.input}/>
       <Button disabled={busy||!client||!prompt.trim()||!!candidate} onPress={generate}>{busy?'수정 중…':'변경안 생성'}</Button>
-      {candidate&&<>{renderPreview(candidate.screens.find(s=>s.id===previewPage)||candidate.screens[0],action=>{if(action.type==='navigate')setPreviewPage(action.value);})}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
+      {candidate&&<>{renderPreview(candidate.screens.find(s=>s.id===previewPage)||candidate.screens[0],action=>{if(action.type==='navigate')setPreviewPage(action.value);})}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision,previewPage);onClose();}}>적용</Button></>}
     </>}
     {mode.type==='wallet'&&wallet&&<><Text style={s.heading}>AI 모델</Text>{wallet.models.map(model=><Button key={model} disabled={busy||model===wallet.model} onPress={()=>run(async()=>setWallet(await client.selectModel(model)))}>{model===wallet.model?'✓ ':''}{model}</Button>)}
       <Button disabled={busy} onPress={()=>run(refresh)}>잔액 새로고침</Button>

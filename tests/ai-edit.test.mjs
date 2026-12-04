@@ -28,3 +28,15 @@ test('edit adds a page, content and nonoverlapping round-trip navigation',()=>{
     assert.ok(page.widgets.slice(0,-1).every(w=>button.y>=w.y+w.height||w.y>=button.y+button.height||button.x>=w.x+w.width||w.x>=button.x+button.width));
   }
 });
+
+test('menu order edits add a working widget and update its items in place',()=>{
+  const p=initialProject(),screen=p.screens[0];
+  screen.widgets=[];
+  const op={type:'setMenuItems',screenId:screen.id,widgetId:'',value:JSON.stringify(['커피','차'])};
+  const first=applyEdits(p,[op]);
+  const menu=first.screens[0].widgets[0];
+  assert.equal(menu.type,'menuOrder');
+  const second=applyEdits(first,[{...op,widgetId:menu.id,value:'["커피","차","라테"]'}]);
+  assert.deepEqual(second.screens[0].widgets,[{...menu,text:'커피|차|라테'}]);
+  assert.throws(()=>applyEdits(first,[{...op,value:'["커피|차"]'}]));
+});

@@ -454,7 +454,7 @@ function Studio() {
       {aiUndo&&<Button disabled={revision.current!==aiUndo.after} onPress={()=>{edit(aiUndo.project);setAiUndo(null);}}>AI 변경 되돌리기</Button>}
     </View>}
     {servicePanel&&<ServicePanel mode={servicePanel} client={connection} project={project} screenId={screen.id} widgetId={selectedId} revision={revision.current} onClose={()=>setServicePanel(null)}
-      onApply={(candidate,version)=>{if(revision.current!==version){setNotice('편집 내용이 변경되어 적용하지 않았습니다.');return;}const before=project;edit(candidate);setAiUndo({project:before,after:revision.current});select(null);}}
+      onApply={(candidate,version,pageId)=>{if(revision.current!==version){setNotice('편집 내용이 변경되어 적용하지 않았습니다.');return;}const before=project;edit(candidate);setScreenId(pageId);setTab('canvas');setAiUndo({project:before,after:revision.current});select(null);}}
       renderPreview={(page,onAction)=><View style={{alignSelf:'center',position:'relative',width:WIDTH*scale,height:HEIGHT*scale,backgroundColor:page.background,overflow:'hidden'}}>
         <TaskPreview shopping={page.widgets.some(w=>w.type==='quantity')}>{page.widgets.map(item=><WidgetView key={item.id} item={item} editing={false} selected={false} scale={scale} onAction={onAction} />)}</TaskPreview>
       </View>}/>} 
