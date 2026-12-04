@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const derive = promisify(scrypt);
@@ -43,15 +43,11 @@ export async function accounts(directory) {
     const key = await derive(password,salt,64);
     if (register) {
       if (user) fail(409,'이 이메일로 가입할 수 없습니다.');
-      user = {id,salt,key:key.toString('hex'),guideSeen:false,sessions:[]};
+      user = {id,owner:randomBytes(32).toString('hex'),salt,key:key.toString('hex'),guideSeen:false,sessions:[]};
     } else if (!user || !timingSafeEqual(key,Buffer.from(user.key,'hex'))) {
       fail(401,'이메일 또는 비밀번호를 확인해주세요.');
     }
     return issue(user);
-  }
-  async function google(subject) {
-    const id=digest('google:'+subject);
-    return issue(users.get(id) || {id,guideSeen:false,sessions:[]});
   }
   async function issue(user) {
     const token=user.id+'.'+randomBytes(32).toString('hex');
@@ -69,5 +65,5 @@ export async function accounts(directory) {
     if (!user) fail(401,'다시 로그인해주세요.');
     await save(logout ? {...user,sessions:user.sessions.filter(s=>s.hash!==digest(token))} : {...user,guideSeen:true});
   }
-  return {limit,enter,google,session,update};
+  return {limit,enter,session,update, async remove(id){await unlink(join(directory,id+'.json'));users.delete(id);}};
 }

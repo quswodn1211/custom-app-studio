@@ -6,19 +6,17 @@ import * as ImagePicker from 'expo-image-picker';
 import { NavigationBar } from 'expo-navigation-bar';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { viewport } from './src/viewport.mjs';
-import { authenticateGoogle, authenticate, publishingClient, makeRequestId } from './src/publishing.mjs';
+import { authenticate, publishingClient, makeRequestId } from './src/publishing.mjs';
 import ServicePanel from './src/ServicePanel';
 import Guide from './src/Guide';
 import {TaskContext,TaskPreview,TaskControl} from './src/TaskPreview';
 import Dashboard from './src/Dashboard';
-import { requireOptionalNativeModule } from 'expo';
+import TransferNotice from './src/TransferNotice';
 import Constants from 'expo-constants';
 import { WIDTH, HEIGHT, uid, widget, fit, initialProject, updateWidget, removeScreen, parseProject, isSafeUrl } from './src/model.mjs';
 
 import { TEMPLATES, createProject, projectStore } from './src/projects.mjs';
 import { createHold } from './src/hold.mjs';
-const googleModule = Platform.OS==='android' && requireOptionalNativeModule('StudioGoogle');
-const googleClientId = Constants.expoConfig?.extra?.googleClientId;
 const repository = projectStore(AsyncStorage);
 const names = { text: '텍스트', button: '버튼', image: '이미지', box: '박스', input:'입력창',taskList:'목록',completedList:'완료 목록',quantity:'수량',category:'분류',progress:'진행률',stamp:'스탬프',menuOrder:'메뉴 주문' };
 const colors = ['#6554e8', '#17243b', '#ffffff', '#e9e6ff', '#10a891', '#ffbd66', '#ef6575'];
@@ -148,6 +146,7 @@ function Studio() {
   const aiRequest = useRef(null);
   const aiSequence = useRef(0);
   const aiId=useRef(null);
+  const [confirmWithdrawal,setConfirmWithdrawal]=useState(false);
   const [aiCreditInfo,setAiCreditInfo]=useState(null);
   useEffect(()=>{
     aiSequence.current++; aiRequest.current?.abort(); setAiBusy(false);setAiCandidate(null);setAiScreen(null);setAiMessage('');
@@ -215,15 +214,10 @@ function Studio() {
     finally { networkLock.current=false; setNetworkBusy(false); }
   }
   const passwordsMatch=passwordConfirmation.length>0 && password===passwordConfirmation;
-  function connect(useGoogle=false) {
-    if(register && !useGoogle && !passwordsMatch)return;
+  function connect() {
+    if(register && !passwordsMatch)return;
     serverAction(async()=>{
-    let profile;
-    if(useGoogle) {
-      const credential=await googleModule.signIn(googleClientId);
-      if(!credential)return;
-      profile=await authenticateGoogle(serverUrl,credential);
-    } else profile=await authenticate(serverUrl,email,password,register);
+    const profile=await authenticate(serverUrl,email,password,register);
     const client=publishingClient(serverUrl,profile.token);
     const result=await client.list();
     setPassword('');setPasswordConfirmation('');setRegister(false);
@@ -235,8 +229,11 @@ function Studio() {
     if(!firstGuide) {setGuide(false);return;}
     serverAction(async()=>{await connection.guide();setFirstGuide(false);setGuide(false);setNotice('');});
   }
+  function withdraw(){
+    serverAction(async()=>{await connection.withdraw();setConnection(null);setConfirmWithdrawal(false);setPublished({});setDashboardUpdated(null);setHomeTab('saved');setEmail('');setNotice('회원 탈퇴가 완료되었습니다.');});
+  }
   function logout() {
-    serverAction(async()=>{await connection.logout();setConnection(null);setPublished({});setDashboardUpdated(null);setHomeTab('saved');setEmail('');setNotice('');});
+    serverAction(async()=>{await connection.logout();setConfirmWithdrawal(false);setConnection(null);setPublished({});setDashboardUpdated(null);setHomeTab('saved');setEmail('');setNotice('');});
   }
   function refresh() { if(connection) serverAction(async()=>publishedList((await connection.list()).apps)); }
   function publishSaved(p) {
@@ -394,7 +391,7 @@ function Studio() {
     </>}
   </ScrollView>;
   if(!connection) return <SafeAreaView style={styles.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.homeContent}>
-    <Text style={styles.heading}>{register?'회원가입':'로그인'}</Text>
+    <Button onPress={()=>Linking.openURL(serverUrl+'/privacy').catch(()=>setNotice('방침을 열 수 없습니다.'))}>개인정보 처리방침</Button><Text style={styles.heading}>{register?'회원가입':'로그인'}</Text>
     <InlineNotice message={notice} dismiss={()=>setNotice('')}/>
 
       <TextInput placeholder="이메일" accessibilityLabel="이메일" autoCapitalize="none" keyboardType="email-address" style={styles.input} value={email} onChangeText={setEmail}/>
@@ -402,17 +399,16 @@ function Studio() {
     {register&&<TextInput placeholder="비밀번호 확인" accessibilityLabel="비밀번호 확인" autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.input} value={passwordConfirmation} onChangeText={setPasswordConfirmation}/>}
     {register&&passwordConfirmation.length>0&&!passwordsMatch&&<Text accessibilityLiveRegion="polite" style={{color:"#b42318"}}>비밀번호가 일치하지 않습니다.</Text>}
     <Button active disabled={networkBusy||(register&&!passwordsMatch)} onPress={()=>connect()}>{register?'가입하고 시작':'로그인'}</Button>
-    {!!googleModule&&!!googleClientId&&<Button disabled={networkBusy} onPress={()=>connect(true)}>Google로 로그인</Button>}
     <Button disabled={networkBusy} onPress={()=>{setRegister(!register);setPasswordConfirmation('');setNotice('');}}>{register?'로그인으로':'회원가입'}</Button>
   </ScrollView></SafeAreaView>;
   if(guide) return <Guide onClose={closeGuide} busy={networkBusy} error={notice}/>;
   if (!loaded) return <SafeAreaView style={styles.root}><Text style={{ padding: 40 }}>스튜디오를 준비하고 있습니다…</Text></SafeAreaView>;
   return <SafeAreaView style={styles.root}><NavigationBar hidden /><StatusBar barStyle="dark-content" hidden={preview && route === 'editor'} />
     {route === 'home' ? <View style={{flex:1}}><ScrollView contentContainerStyle={styles.homeContent}>
-      <View style={styles.row}><Button onPress={()=>setServicePanel({type:'wallet'})}>AI 크레딧</Button>
+      <View style={styles.row}><Button onPress={()=>setServicePanel({type:'wallet'})}>AI 토큰</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text><View style={{marginLeft:'auto'}}><Pressable accessibilityRole="button" accessibilityLabel="사용 가이드" hitSlop={8} onPress={()=>setGuide(true)}><Text style={styles.heading}>?</Text></Pressable></View></View>
 
-      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text><Button disabled={networkBusy} onPress={logout}>로그아웃</Button></View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
+      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text><Button disabled={networkBusy} onPress={logout}>로그아웃</Button><Button onPress={()=>Linking.openURL(serverUrl+'/privacy').catch(()=>setNotice('방침을 열 수 없습니다.'))}>개인정보 처리방침</Button>{confirmWithdrawal?<><Text>탈퇴하면 계정과 게시된 앱, 무료 토큰이 삭제됩니다.</Text><Button disabled={networkBusy} onPress={withdraw}>탈퇴 확정</Button><Button onPress={()=>setConfirmWithdrawal(false)}>취소</Button></>:<Button onPress={()=>setConfirmWithdrawal(true)}>회원 탈퇴</Button>}</View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
       {!records.length && <View style={styles.empty}><Text style={styles.heading}>저장된 앱 없음</Text><Text style={styles.muted}></Text></View>}
       <View style={styles.appGrid}>{records.map(record => <View key={record.project.id} style={styles.appCard}>
         <View style={styles.appIcon}><Text style={{ fontSize: 26, color: '#6554e8' }}>{record.project.name.slice(0,1)}</Text></View>
@@ -488,8 +484,8 @@ function Studio() {
           <View style={styles.templatePreview}><View style={{ width: '60%', height: 8, backgroundColor: '#cdc7f7', borderRadius: 4 }} />{t.id !== 'blank' && <><View style={{ width: '100%', height: 35, backgroundColor: '#e9e6ff', marginVertical: 8, borderRadius: 5 }} /><View style={{ width: '70%', height: 12, backgroundColor: '#6554e8', borderRadius: 4 }} /></>}</View>
         </Pressable>)}
         <Button active={template==='ai'} onPress={()=>setTemplate('ai')}>AI로 만들기</Button>
-        {template==='ai' && <>
-          {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance} · 생성 완료 시 {aiCreditInfo.cost} 크레딧</Text>}
+        {template==='ai' && <><TransferNotice client={connection}/>
+          {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance*1000} · 생성 완료 시 {aiCreditInfo.cost*1000} 토큰</Text>}
           <View style={styles.row}>{['체험, 공연 부스 스탬프를 모으고 운영자에게 문자 보내줘','커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘'].map((example,i)=><Button muted key={example} onPress={()=>{setExamplePrompt(true);setAiPrompt(example);}}>{i?'메뉴 주문 예시':'스탬프 예시'}</Button>)}</View>
           <TextInput accessibilityLabel="만들 앱 요청" placeholderTextColor="#707681" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={value=>{setExamplePrompt(false);setAiPrompt(value);}}
             style={[styles.input,examplePrompt&&{color:"#666b75"},{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />

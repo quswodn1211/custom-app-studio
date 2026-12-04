@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createAppServer } from '../server/server.mjs';
 import { initialProject } from '../src/model.mjs';
+import {privacy} from '../server/privacy.mjs';
+for(const key of ['AI_RECIPIENT','AI_COUNTRIES','AI_RETENTION'])process.env['PRIVACY_'+key]='test';
 const A='a'.repeat(64), B='b'.repeat(64);
 // Exercise the real HTTP handler and file store without opening a network socket.
 async function invoke(server,path,{method='GET',headers={},body}={}) {
@@ -23,6 +25,7 @@ async function harness(t,options={}) {
   const server=await createAppServer({demo:false,dataDir:dir,tokens:[A,B],publicBase:'http://localhost:8787',billingRequired:false,...options});
   t.after(async()=>{assert.equal(join(tmpdir(),dir.split(/[\\/]/).pop()),dir);assert.ok(dir.split(/[\\/]/).pop().startsWith('studio-server-'));await rm(dir,{recursive:true,force:true});});
   const request=async(path,token=A,data,headers={})=>{
+    if(path.startsWith('/v1/ai/')&&data)data={transferConsent:privacy().version,...data};
     const response=await invoke(server,path,{method:data===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json',...headers},body:data===undefined?undefined:JSON.stringify(data)});
     return {status:response.status,data:await response.json()};
   };
@@ -136,20 +139,20 @@ test('account sessions retain ownership and first-login guide state',async t=>{
   assert.equal(other.data.guideSeen,false);
   assert.deepEqual((await request('/v1/apps',other.data.token)).data.apps,[]);
 });
-test('test account receives ten credits once and rejects oversized AI prompts before charging',async t=>{
+test('test account receives five credit units once and rejects oversized AI prompts before charging',async t=>{
   const {request}=await harness(t,{billingRequired:true,aiGenerate:async()=>initialProject(),billingOptions:{provider:{mode:'test',enabled:false}}});
   const credentials={email:'trial@example.com',password:'example-pass-123'};
   const {token}=(await request('/v1/auth/register',null,credentials)).data;
   const wallet=async token=>(await request('/v1/billing',token)).data.balance;
-  assert.equal(await wallet(token),10);
+  assert.equal(await wallet(token),5);
   const input={name:'Studio',prompt:'a'.repeat(51),requestId:'trial_request_001'};
   assert.equal((await request('/v1/ai/generate',token,input)).status,400);
   assert.equal((await request('/v1/ai/edit',token,{...input,project:initialProject()})).status,400);
-  assert.equal(await wallet(token),10);
+  assert.equal(await wallet(token),5);
   input.prompt='a'.repeat(50);
   assert.equal((await request('/v1/ai/generate',token,input)).status,200);
   const next=(await request('/v1/auth/login',null,credentials)).data.token;
-  assert.equal(await wallet(next),9);
+  assert.equal(await wallet(next),4);
 });
 test('publication deletion checks owner and exact confirmation and removes public access',async t=>{
   const {request}=await harness(t);
@@ -168,7 +171,7 @@ test('store demo limits credits, payments, manual tokens and publishing',async t
   assert.equal((await request('/v1/apps',A)).status,401);
   const login=await request('/v1/auth/register',null,{email:'demo@example.org',password:'testpassword'});
   const session=login.data.token;
-  assert.equal((await request('/v1/billing',session)).data.balance,3);
+  assert.equal((await request('/v1/billing',session)).data.balance,5);
   assert.equal((await request('/v1/billing/orders',session,{})).status,403);
   assert.equal((await request('/checkout/confirm',null,{})).status,403);
   const project=initialProject(),published=await request('/v1/apps/publish',session,{project});
@@ -177,4 +180,22 @@ test('store demo limits credits, payments, manual tokens and publishing',async t
   const route='/v1/public/apps/'+published.data.slug;
   assert.equal((await request(route,null)).status,200);
   assert.equal((await request(route+'/events',null)).status,429);
+});
+
+test('studio account selects a model, consents to AI, and withdraws',async t=>{
+  let used;
+  const {request}=await harness(t,{billingRequired:true,aiGenerate:async input=>{used=input.model;return initialProject();}});
+  const credentials={email:'integration@example.com',password:'studio-password'};
+  const {token}=(await request('/v1/auth/register',null,credentials)).data;
+  const wallet=(await request('/v1/billing',token)).data;
+  const selected=wallet.models.at(-1);
+  assert.equal((await request('/v1/billing/model',token,{model:selected})).data.model,selected);
+  const input={name:'app',prompt:'hello',requestId:'integration_request'};
+  assert.equal((await request('/v1/ai/generate',token,{...input,transferConsent:''})).status,403);
+  assert.equal((await request('/v1/ai/generate',token,input)).status,200);
+  assert.equal(used,selected);
+  assert.equal((await request('/v1/billing',token)).data.balance,4);
+  assert.equal((await request('/v1/account/withdraw',token,{})).status,200);
+  assert.equal((await request('/v1/billing',token)).status,401);
+  assert.equal((await request('/v1/auth/login',null,credentials)).status,401);
 });

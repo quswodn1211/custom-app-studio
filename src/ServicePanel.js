@@ -1,3 +1,4 @@
+import TransferNotice from './TransferNotice';
 import React,{useState,useEffect,useRef} from 'react';
 import {Modal,View,Text,TextInput,Pressable,ScrollView,StyleSheet,Linking,Share} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
@@ -31,7 +32,7 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
     if(alive.current){setPreviewPage(source.screenId);setCandidate(parseProject(JSON.stringify(r.project)));await refresh();}
   });}
   return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-    <View style={s.row}><Text style={s.title}>{mode.type==='events'?'접수 내역':mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 크레딧'}</Text><Button onPress={onClose}>닫기</Button></View>
+    <View style={s.row}><Text style={s.title}>{mode.type==='events'?'접수 내역':mode.type==='qr'?'앱 QR':mode.type==='ai'?'AI 편집':'AI 토큰'}</Text><Button onPress={onClose}>닫기</Button></View>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {mode.type==='events'&&<><Button disabled={busy} onPress={()=>run(async()=>setEvents((await client.events(mode.id)).events))}>새로고침</Button>
       {!busy&&!events.length&&<Text>접수 내역 없음</Text>}
@@ -40,15 +41,15 @@ export default function ServicePanel({mode,onClose,client,project,screenId,widge
       <View accessibilityLabel="앱 접속 QR 코드" style={{alignSelf:'center',backgroundColor:'#fff',padding:24,marginVertical:24}}>
         {qr.matrix.map((row,y)=><View key={y} style={{flexDirection:'row'}}>{row.map((black,x)=><View key={x} style={{width:5,height:5,backgroundColor:black?'#000':'#fff'}} />)}</View>)}
       </View><Text selectable style={s.url}>{qr.url}</Text><Button onPress={()=>Linking.openURL(qr.url+'/qr.png').catch(()=>setError('QR 이미지를 다운로드할 수 없습니다.'))}>QR 이미지 다운로드</Button><Button onPress={()=>Share.share({message:qr.url}).catch(e=>setError(e.message))}>주소 공유</Button></>}
-    {wallet&&<><Text style={s.balance}>{wallet.balance} 크레딧</Text><Text style={s.muted}>AI 요청 완료 시 {wallet.cost} 크레딧{wallet.mode==='test'?' · 테스트':''}</Text></>}
-    {mode.type==='ai'&&<>
+    {wallet&&<><Text style={s.balance}>{wallet.balance*1000} 토큰</Text><Text style={s.muted}>AI 요청 완료 시 {wallet.cost*1000} 토큰{wallet.mode==='test'?' · 테스트':''}</Text></>}
+    {mode.type==='ai'&&<><TransferNotice client={client}/>
       <TextInput accessibilityLabel="AI 편집 명령" placeholder="버튼을 보라색으로 바꿔줘" value={prompt} editable={!busy} maxLength={50} onChangeText={v=>{setPrompt(v);setCandidate(null);request.current=null;}} onSubmitEditing={()=>{if(client&&prompt.trim()&&!busy)generate();}} style={s.input}/>
       <Button disabled={busy||!client||!prompt.trim()||!!candidate} onPress={generate}>{busy?'수정 중…':'변경안 생성'}</Button>
       {candidate&&<>{renderPreview(candidate.screens.find(s=>s.id===previewPage)||candidate.screens[0],action=>{if(action.type==='navigate')setPreviewPage(action.value);})}<Button disabled={revision!==snapshot.current.revision} onPress={()=>{onApply(candidate,snapshot.current.revision);onClose();}}>적용</Button></>}
     </>}
-    {mode.type==='wallet'&&wallet&&<>
+    {mode.type==='wallet'&&wallet&&<><Text style={s.heading}>AI 모델</Text>{wallet.models.map(model=><Button key={model} disabled={busy||model===wallet.model} onPress={()=>run(async()=>setWallet(await client.selectModel(model)))}>{model===wallet.model?'✓ ':''}{model}</Button>)}
       <Button disabled={busy} onPress={()=>run(refresh)}>잔액 새로고침</Button>
-      <Text style={s.heading}>사용 내역</Text>{wallet.usage.map(j=><Text key={j.id} style={s.muted}>{new Date(j.createdAt).toLocaleString()} · {{done:'완료',pending:'처리 중',failed:'실패'}[j.status]} · {j.cost} 크레딧</Text>)}
+      <Text style={s.heading}>사용 내역</Text>{wallet.usage.map(j=><Text key={j.id} style={s.muted}>{new Date(j.createdAt).toLocaleString()} · {{done:'완료',pending:'처리 중',failed:'실패'}[j.status]} · {j.cost*1000} 토큰</Text>)}
     </>}
   </ScrollView></SafeAreaView></Modal>;
 }

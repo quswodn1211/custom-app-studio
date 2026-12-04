@@ -20,7 +20,7 @@ export function tossProvider({secret=process.env.TOSS_SECRET_KEY,clientKey=proce
     cancel:order=>call('/'+encodeURIComponent(order.paymentKey)+'/cancel',{cancelReason:'미사용 AI 크레딧 환불'},order.cancelKey)};
 }
 
-export async function createBilling({directory,provider=tossProvider(),packs=[{id:'starter',amount:1000,credits:10}],cost=1,trialCredits=10,now=Date.now}) {
+export async function createBilling({directory,provider=tossProvider(),packs=[{id:'starter',amount:1000,credits:10}],cost=1,trialCredits=5,now=Date.now}) {
   if(!Number.isSafeInteger(cost)||cost<1||!packs.length||packs.some(p=>!Number.isSafeInteger(p.amount)||p.amount<100||!Number.isSafeInteger(p.credits)||p.credits<1||typeof p.id!=='string'))throw new Error('Invalid credit pricing');
   await mkdir(directory,{recursive:true});
   const file=join(directory,'ledger-'+provider.mode+'.json');
@@ -48,10 +48,18 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
   }
   return {
     provider,
-    async grantTrial(owner) {
-      if(provider.mode==='live' || Object.hasOwn(state.trials??{},owner)) return;
-      await transaction(s=>{s.trials??={};s.trials[owner]??=trialCredits;});
+    async grantTrial(owner,amount=trialCredits) {
+      if(Object.hasOwn(state.trials??{},owner)) return;
+      await transaction(s=>{s.trials??={};s.trials[owner]??=amount;});
     },
+    model:owner=>state.models?.[owner],
+    selectModel:(owner,model)=>transaction(s=>{s.models??={};s.models[owner]=model;}),
+    forget:owner=>transaction(s=>{
+      const jobs=Object.entries(s.jobs).filter(([,j])=>j.owner===owner);
+      if(jobs.some(([,j])=>j.status==='pending'))throw fail('AI 요청이 완료된 후 다시 시도해주세요.',409);
+      for(const [key] of jobs)delete s.jobs[key];
+      delete s.models?.[owner];delete s.trials?.[owner];
+    }),
     summary:owner=>({mode:provider.mode,enabled:provider.enabled,cost,packs,balance:available(state,owner),reviewRequired:blocked(state,owner),
       orders:Object.values(state.orders).filter(o=>o.owner===owner).map(({id,amount,credits,remaining,status,createdAt})=>({id,amount,credits,remaining,status,createdAt})).reverse(),
       usage:Object.values(state.jobs).filter(j=>j.owner===owner).map(j=>({id:j.id,status:j.status,createdAt:j.createdAt,cost:j.status==='done'?(j.cost??cost):0})).reverse()}),
@@ -82,7 +90,7 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
       const p=await provider.cancel(o);if(p.status!=='CANCELED')throw fail('환불 상태를 확인해주세요.',409);
       return accept(s,o,p);
     }),
-    async run(owner,id,fingerprint,generate){
+    async run(owner,id,fingerprint,generate,transferConsent){
       if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(id))throw fail('요청 ID가 필요합니다.');
       const key=owner+':'+id;
       const prior=await transaction(s=>{
@@ -93,7 +101,7 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
         const trial=Math.min(left,s.trials?.[owner]??0);
         if(trial){s.trials[owner]-=trial;left-=trial;allocations.push(['trial',trial]);}
         for(const o of Object.values(s.orders)){if(o.owner!==owner||o.status!=='paid')continue;const n=Math.min(left,o.remaining);if(n){o.remaining-=n;left-=n;allocations.push([o.id,n]);}if(!left)break;}
-        s.jobs[key]={id,owner,fingerprint,status:'pending',allocations,cost,createdAt:now()};return null;
+        s.jobs[key]={id,owner,fingerprint,transferConsent,status:'pending',allocations,cost,createdAt:now()};return null;
       });
       if(prior)return prior;
       try{const result=await generate();await transaction(s=>{s.jobs[key].status='done';s.jobs[key].result=result;});return result;}

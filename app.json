@@ -26,6 +26,11 @@
     },
     "web": {
       "bundler": "metro"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "4fc6e2c7-7c9e-400a-aeb3-7fc2c15bba13"
+      }
     }
   }
 }

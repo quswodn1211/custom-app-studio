@@ -1,4 +1,4 @@
-import { googleSubject } from './google.mjs';
+import {privacy} from './privacy.mjs';
 import { accounts } from './accounts.mjs';
 import {eventService} from './events.mjs';
 import http from 'node:http';
@@ -19,9 +19,11 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 const same = (a,b) => { const x=Buffer.from(a), y=Buffer.from(b); return x.length===y.length && timingSafeEqual(x,y); };
 const MAX_BODY = 2 * 1024 * 1024;
 export async function createAppServer({ dataDir, demo = true, tokens = [], publicBase = 'http://localhost:8787', allowedOrigins = [], requestsPerMinute = 120, aiGenerate = openAIGenerator(), aiEdit = openAIEditor(), billingOptions = {}, eventOptions, billingRequired = true }) {
+  const models=[...new Set((process.env.OPENAI_MODELS || [process.env.OPENAI_MODEL||'gpt-4.1-mini','gpt-4.1','gpt-5.4','gpt-5.5','gpt-6.1-sol'].join(',')).split(',').map(s=>s.trim()).filter(Boolean))];
+  if(!models.length)throw new Error('OPENAI_MODELS is empty');
   const generate = generationGate(aiGenerate);
   const editAI = generationGate(aiEdit);
-  const billing = await createBilling({directory:join(dataDir,'billing'),...billingOptions,...(demo?{provider:tossProvider({mode:'disabled'}),trialCredits:3,cost:1}:{})});
+  const billing = await createBilling({directory:join(dataDir,'billing'),...billingOptions,...(demo?{provider:tossProvider({mode:'disabled'}),trialCredits:5,cost:1}:{})});
   if (!demo && (!Array.isArray(tokens) || !tokens.length || tokens.some(t => typeof t !== 'string' || t.length < 32))) throw new Error('32자 이상의 관리 토큰이 필요합니다.');
   const base = new URL(publicBase);
   if(billing.provider.mode==='live'&&base.protocol!=='https:')throw new Error('Live payments require HTTPS');
@@ -83,11 +85,10 @@ export async function createAppServer({ dataDir, demo = true, tokens = [], publi
       if(demo && (path.startsWith('/checkout') || path.startsWith('/v1/billing/orders') || path==='/billing/webhook')){
         send(res,403,{error:'데모에서는 추가 결제를 이용할 수 없습니다.'});return;
       }
-      if(req.method==='POST' && path==='/v1/auth/google'){
-        auth.limit(req.socket.remoteAddress);
-        const subject=await googleSubject((await body(req))?.idToken);
-        send(res,200,await serial(()=>auth.google(subject)));return;
+      if(req.method==='GET'&&path==='/privacy'){
+        res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});res.end(privacy().text);return;
       }
+      if(req.method==='GET'&&path==='/privacy/ai'){const {ai,ready,version}=privacy();send(res,200,{ai,ready,version});return;}
       if(req.method==='GET' && path==='/health') { send(res,200,{ok:true}); return; }
       if(req.method==='POST'&&path==='/billing/webhook'){
         const input=await body(req);
@@ -151,7 +152,13 @@ export async function createAppServer({ dataDir, demo = true, tokens = [], publi
       if(req.method==='POST' && ['/v1/auth/login','/v1/auth/register'].includes(path)) {
         auth.limit(req.socket.remoteAddress);
         const input=await body(req);
-        send(res,200,await serial(()=>auth.enter(input,path.endsWith('/register')))); return;
+        const profile=await serial(async()=>{
+          const result=await auth.enter(input,path.endsWith('/register'));
+          const account=auth.session(result.token);
+          await billing.grantTrial(account.owner??account.id);
+          return result;
+        });
+        send(res,200,profile); return;
       }
       if(req.method==='POST' && ['/v1/auth/logout','/v1/auth/guide'].includes(path)) {
         await serial(()=>auth.update(supplied,path.endsWith('/logout')));
@@ -163,9 +170,25 @@ export async function createAppServer({ dataDir, demo = true, tokens = [], publi
       }
       const token=user || demo ? null : tokens.find(t=>same(t,supplied));
       if(!user && !token) { send(res,401,{error:'다시 로그인해주세요.'}); return; }
-      const owner=user?.id || hash(token);
+      const owner=user?.owner??user?.id??hash(token);
+      const model=models.includes(billing.model(owner))?billing.model(owner):models[0];
+      const wallet=()=>({...billing.summary(owner),models,model:models.includes(billing.model(owner))?billing.model(owner):models[0]});
+      if(req.method==='POST'&&path==='/v1/billing/model'){
+        const {model:selected}=await body(req);
+        if(!models.includes(selected)){send(res,400,{error:'지원하지 않는 모델입니다.'});return;}
+        await billing.selectModel(owner,selected);send(res,200,wallet());return;
+      }
+      if(user&&req.method==='POST'&&path==='/v1/account/withdraw'){
+        await serial(async()=>{
+          await billing.forget(owner);
+          for(const [id,r] of records)if(r.owner===owner){
+            await rename(join(dataDir,id+'.json'),join(dataDir,id+'.deleting'));records.delete(id);windows.delete(id);await finishRemoval(id);
+          }
+          await auth.remove(user.id);
+        });send(res,200,{ok:true});return;
+      }
       if(user && (path==='/v1/billing' || path.startsWith('/v1/ai/'))) await billing.grantTrial(owner);
-      if(req.method==='GET' && path==='/v1/billing') {send(res,200,billing.summary(owner));return;}
+      if(req.method==='GET' && path==='/v1/billing') {send(res,200,wallet());return;}
       if(req.method==='POST' && path==='/v1/billing/orders') {
         const input=await body(req),order=await billing.create(owner,input.packId);
         send(res,200,{id:order.id,url:base.origin+'/checkout#'+new URLSearchParams({id:order.id,session:order.session})});return;
@@ -182,6 +205,9 @@ export async function createAppServer({ dataDir, demo = true, tokens = [], publi
       if(req.method==='GET'&&qrMatch){const r=records.get(qrMatch[1]);if(!r||r.owner!==owner){send(res,404,{error:'앱을 찾을 수 없습니다.'});return;}const url=summary(r).url;send(res,200,{url,matrix:qrMatrix(url)});return;}
       if(req.method==='POST' && ['/v1/ai/generate','/v1/ai/edit'].includes(path)) {
         const input=await body(req), controller=new AbortController();
+        const policy=privacy();
+        if(!policy.ready||input?.transferConsent!==policy.version){send(res,403,{error:'AI 국외 이전 안내 설정 및 동의가 필요합니다.'});return;}
+        input.model=model;
         const editing=path.endsWith('/edit');
         if(editing){try{input.project=parseProject(JSON.stringify(input.project));input.name=input.project.name;}catch{send(res,400,{error:'편집할 앱이 올바르지 않습니다.'});return;}}
         validatePrompt(input?.name,input?.prompt);
@@ -190,7 +216,7 @@ export async function createAppServer({ dataDir, demo = true, tokens = [], publi
         try {
           const produce=async()=>parseProject(JSON.stringify(await (editing?editAI:generate)(owner,input,controller.signal)));
           const {requestId,...payload}=input;
-          const project=billingRequired?await billing.run(owner,requestId,hash(JSON.stringify({path,payload})),produce):await produce();
+          const project=billingRequired?await billing.run(owner,requestId,hash(JSON.stringify({path,payload})),produce,policy.version):await produce();
           if(!controller.signal.aborted)send(res,200,{project,balance:billing.summary(owner).balance});
         }
         finally {res.off?.('close',disconnected);}

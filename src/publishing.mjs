@@ -16,10 +16,11 @@ function client(base, token) {
       return data;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort',abort); }
   }
-  return { google:idToken=>request('/v1/auth/google',{idToken}), authenticate:(email,password,register)=>request('/v1/auth/'+(register?'register':'login'),{email,password}),
+  let consent='';
+  return { aiNotice:()=>request('/privacy/ai'), acceptAI:v=>{consent=v;}, selectModel:model=>request('/v1/billing/model',{model}), withdraw:()=>request('/v1/account/withdraw',{}), authenticate:(email,password,register)=>request('/v1/auth/'+(register?'register':'login'),{email,password}),
     profile:()=>request('/v1/auth/me'), guide:()=>request('/v1/auth/guide',{}), logout:()=>request('/v1/auth/logout',{}), list:()=>request('/v1/apps'), publish:project=>request('/v1/apps/publish',{project}),
-    generate:(name,prompt,signal,requestId)=>request('/v1/ai/generate',{name,prompt,requestId:requestId||makeRequestId()},signal,75000),
-    edit:(project,prompt,screenId,widgetId,signal,requestId)=>request('/v1/ai/edit',{project,prompt,screenId,widgetId,requestId:requestId||makeRequestId()},signal,75000),
+    generate:(name,prompt,signal,requestId)=>request('/v1/ai/generate',{transferConsent:consent,name,prompt,requestId:requestId||makeRequestId()},signal,75000),
+    edit:(project,prompt,screenId,widgetId,signal,requestId)=>request('/v1/ai/edit',{transferConsent:consent,project,prompt,screenId,widgetId,requestId:requestId||makeRequestId()},signal,75000),
     events:id=>request('/v1/apps/'+encodeURIComponent(id)+'/events'),
     qr:id=>request('/v1/apps/'+encodeURIComponent(id)+'/qr'),
     billing:()=>request('/v1/billing'),
@@ -37,4 +38,3 @@ export function publishingClient(base,token) {
 }
 export function authenticate(base,email,password,register) { return client(base,'').authenticate(email,password,register); }
 
-export function authenticateGoogle(base,idToken){return client(base,'').google(idToken);}

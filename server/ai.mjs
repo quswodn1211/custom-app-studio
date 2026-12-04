@@ -51,14 +51,14 @@ export function blueprintToProject(blueprint,name) {
   try {return parseProject(JSON.stringify(project));} catch {invalid('지원하지 않는 위젯, 동작 또는 링크가 포함되어 있습니다.');}
 }
 export function openAIGenerator({apiKey=process.env.OPENAI_API_KEY,model=process.env.OPENAI_MODEL,fetchImpl=fetch}={}) {
-  return async ({name,prompt,signal})=>{
+  return async ({name,prompt,model:selected=model,signal})=>{
     validatePrompt(name,prompt);
-    if(!apiKey||!model) throw error('서버에 AI API 키와 모델을 설정해주세요.',503);
+    if(!apiKey||!selected) throw error('서버에 AI API 키와 모델을 설정해주세요.',503);
     let response;
     try {
       response=await fetchImpl('https://api.openai.com/v1/responses',{method:'POST',signal,
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
-        body:JSON.stringify({model,store:false,max_output_tokens:7000,
+        body:JSON.stringify({model:selected,store:false,max_output_tokens:7000,
           instructions:'For event stamp tours or booth check-ins use eventKind stamp with unique booth names in items. Example: 축제에서 체험, 공연 부스 스탬프를 모으고 적립 문자 보내줘. For festival menu orders use eventKind menuOrder with menu names in items. Example: 커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘. Preserve named booths/menu items. Notification recipients and staff codes are private deployment settings, never output phone numbers or secrets. Use the compact plan kind checklist for study, todo and checklists; shopping for shopping lists; introduction for club or organization introductions. Choose a theme reflecting the request, and provide concise Korean inputLabel and categoryLabel specific to the subject for checklist/shopping. Use empty strings for unused fields. For introduction write at most 120 characters per section of Korean intro, activities and join copy for the requested subject. Do not invent contact info, schedules or URLs. Other requests use the blueprint plan. Plan the requested Korean mobile app, then build its functional screens. Select taskCollection for a to-do list, checklist, shopping list, or similar entry tracking app. All screens share one local collection. For taskCollection put input, button with addTask action, and taskList on the home screen. taskList rows toggle completion and delete automatically. completedList shows only completed rows. Return only the requested schema. Canvas 360x640. 1-5 screens, at most 30 widgets each. All widgets inside canvas; width/height >=24, fontSize 8-72, radius 0-100. Colors six-digit hex. Screen keys unique; navigate actions reference keys. Available widget types: text, button, image, box, input, taskList, completedList. Available actions: none, addTask, navigate, message, url. No external code, APIs or authentication. Do not claim unsupported features work. Prefer concise UI labels. Use none with empty value when no action. Only use http(s) URLs explicitly requested by the user. Do not include tutorial or usage explanations.',
           input:JSON.stringify({name:name.trim(),request:prompt.trim()}),
           text:{format:{type:'json_schema',name:'app_blueprint',strict:true,schema:sectionsSchema}}})});
