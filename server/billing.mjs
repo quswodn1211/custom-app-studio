@@ -48,6 +48,13 @@ export async function createBilling({directory,provider=tossProvider(),packs=[{i
   }
   return {
     provider,
+    grantReview:owner=>transaction(s=>{
+      s.reviewGrants??={};
+      if(s.reviewGrants[owner])return;
+      s.trials??={};
+      s.trials[owner]=Math.max(100,s.trials[owner]??0);
+      s.reviewGrants[owner]=true;
+    }),
     async grantTrial(owner,amount=trialCredits) {
       if(Object.hasOwn(state.trials??{},owner)) return;
       await transaction(s=>{s.trials??={};s.trials[owner]??=amount;});
