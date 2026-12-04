@@ -137,7 +137,6 @@ function Studio() {
   const [newName, setNewName] = useState('');
   const [template, setTemplate] = useState('basic');
   const [importText, setImportText] = useState('');
-  const [examplePrompt,setExamplePrompt]=useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiCandidate, setAiCandidate] = useState(null);
   const [aiScreen, setAiScreen] = useState(null);
@@ -190,7 +189,7 @@ function Studio() {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState('불러오는 중');
   const [notice, setNotice] = useState('');
-  const serverUrl=Constants.expoConfig?.extra?.serverUrl||'http://localhost:8787';
+  const serverUrl=Constants.expoConfig?.extra?.serverUrl||require('./configuration.cjs').domainOrigin();
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
   const [passwordConfirmation,setPasswordConfirmation]=useState('');
@@ -408,7 +407,7 @@ function Studio() {
       <View style={styles.row}><Button onPress={()=>setServicePanel({type:'wallet'})}>AI 토큰</Button>
       <Text style={styles.muted}>{networkBusy?'처리 중…':connectionError?'연결 확인 필요':connection?'연결됨':'미연결'}</Text><View style={{marginLeft:'auto'}}><Pressable accessibilityRole="button" accessibilityLabel="사용 가이드" hitSlop={8} onPress={()=>setGuide(true)}><Text style={styles.heading}>?</Text></Pressable></View></View>
 
-      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text><Button disabled={networkBusy} onPress={logout}>로그아웃</Button><Button onPress={()=>Linking.openURL(serverUrl+'/privacy').catch(()=>setNotice('방침을 열 수 없습니다.'))}>개인정보 처리방침</Button>{confirmWithdrawal?<><Text>탈퇴하면 계정과 게시된 앱, 무료 토큰이 삭제됩니다.</Text><Button disabled={networkBusy} onPress={withdraw}>탈퇴 확정</Button><Button onPress={()=>setConfirmWithdrawal(false)}>취소</Button></>:<Button onPress={()=>setConfirmWithdrawal(true)}>회원 탈퇴</Button>}</View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setExamplePrompt(false); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
+      {homeTab==='settings'?<View style={{gap:12,marginTop:24}}><Text style={styles.heading}>설정</Text><Button disabled={networkBusy} onPress={logout}>로그아웃</Button><Button onPress={()=>Linking.openURL(serverUrl+'/privacy').catch(()=>setNotice('방침을 열 수 없습니다.'))}>개인정보 처리방침</Button>{confirmWithdrawal?<><Text>탈퇴하면 계정과 게시된 앱, 무료 토큰이 삭제됩니다.</Text><Button disabled={networkBusy} onPress={withdraw}>탈퇴 확정</Button><Button onPress={()=>setConfirmWithdrawal(false)}>취소</Button></>:<Button onPress={()=>setConfirmWithdrawal(true)}>회원 탈퇴</Button>}</View>:homeTab==='saved'?<><View style={{ marginVertical: 24 }}><Button active onPress={() => { setNewName(''); setTemplate('basic'); setImportText(''); setAiPrompt(''); setNotice(''); setCreating(true); }}>+ 새 앱 만들기</Button></View>
       {!records.length && <View style={styles.empty}><Text style={styles.heading}>저장된 앱 없음</Text><Text style={styles.muted}></Text></View>}
       <View style={styles.appGrid}>{records.map(record => <View key={record.project.id} style={styles.appCard}>
         <View style={styles.appIcon}><Text style={{ fontSize: 26, color: '#6554e8' }}>{record.project.name.slice(0,1)}</Text></View>
@@ -486,9 +485,8 @@ function Studio() {
         <Button active={template==='ai'} onPress={()=>setTemplate('ai')}>AI로 만들기</Button>
         {template==='ai' && <><TransferNotice client={connection}/>
           {aiCreditInfo&&<Text style={styles.muted}>잔액 {aiCreditInfo.balance*1000} · 생성 완료 시 {aiCreditInfo.cost*1000} 토큰</Text>}
-          <View style={styles.row}>{['체험, 공연 부스 스탬프를 모으고 운영자에게 문자 보내줘','커피, 레몬에이드 주문을 받고 운영자에게 문자 보내줘'].map((example,i)=><Button muted key={example} onPress={()=>{setExamplePrompt(true);setAiPrompt(example);}}>{i?'메뉴 주문 예시':'스탬프 예시'}</Button>)}</View>
-          <TextInput accessibilityLabel="만들 앱 요청" placeholderTextColor="#707681" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={value=>{setExamplePrompt(false);setAiPrompt(value);}}
-            style={[styles.input,examplePrompt&&{color:"#666b75"},{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
+          <TextInput accessibilityLabel="만들 앱 요청" placeholderTextColor="#707681" placeholder="어떤 앱을 만들까요?" multiline maxLength={50} value={aiPrompt} onChangeText={setAiPrompt}
+            style={[styles.input,{minHeight:120,textAlignVertical:'top',marginVertical:12}]} />
           <View style={styles.row}><Button active disabled={aiBusy||!aiPrompt.trim()} onPress={generateAI}>{aiCandidate?'다시 생성':'생성'}</Button>
             {aiBusy&&<><Text style={styles.muted}>생성 중…</Text><Button onPress={cancelAI}>생성 취소</Button></>}</View>
           {aiCurrent&&<><View style={styles.row}>{aiCandidate.screens.map(screen=><Button key={screen.id} active={screen.id===aiCurrent.id} onPress={()=>setAiScreen(screen.id)}>{screen.name}</Button>)}</View>

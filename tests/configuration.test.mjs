@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import configuration from '../configuration.cjs';
 import expoConfig from '../app.config.js';
 test('domain normalizes to a base origin and rejects path/credentials',()=>{
+  assert.equal(configuration.domainOrigin(undefined),'https://43.200.59.32');
   assert.equal(configuration.domainOrigin('apps.example.com'),'https://apps.example.com');
   assert.equal(configuration.domainOrigin('http://192.168.0.5:8787'),'http://192.168.0.5:8787');
   for(const input of ['https://user:pass@example.com','https://example.com/app','javascript:alert(1)'])assert.throws(()=>configuration.domainOrigin(input));

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "커스텀 앱 스튜디오",
+    "name": "마이온",
     "slug": "custom-app-studio",
     "version": "0.1.0",
     "orientation": "default",
@@ -31,6 +31,7 @@
       "eas": {
         "projectId": "4fc6e2c7-7c9e-400a-aeb3-7fc2c15bba13"
       }
-    }
+    },
+    "icon": "./assets/myown-icon.png"
   }
 }

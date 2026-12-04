@@ -5,12 +5,14 @@
       "android": {
         "buildType": "apk"
       },
+      "env": { "APP_DOMAIN": "https://43.200.59.32" },
       "node": "24.21.0"
     },
     "production": {
       "android": {
         "buildType": "app-bundle"
       },
+      "env": { "APP_DOMAIN": "https://43.200.59.32" },
       "node": "24.21.0"
     }
   }
